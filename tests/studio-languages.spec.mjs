@@ -72,7 +72,8 @@ for (const locale of ['en', 'es']) {
     const state = await mockApi(page);
     await page.goto(`${base}/?lang=${locale}`);
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
-    await expect(page.locator('#navigation a')).toHaveCount(10);
+    await expect(page.locator('#navigation a')).toHaveCount(11);
+    await expect(page.locator('[data-nav="website"]')).toHaveText(locale === 'en' ? 'Website editor' : 'Editor del sitio');
     await expect(page.locator('#preview-link')).toHaveAttribute('href', locale === 'en' ? 'https://preview.test/en/shop/' : 'https://preview.test/es/tienda/');
     const titles = locale === 'en' ? ['Operations overview', 'Item registry', 'Product formulations', 'Formulation import', 'Store catalog', 'Customer records', 'Order drafts', 'CSV catalog import', 'GlobalBake data exchange', 'Access and environment'] : ['Resumen de operaciones', 'Referencial de artículos', 'Formulaciones de productos', 'Importación de formulaciones', 'Catálogo de la tienda', 'Registros de clientes', 'Borradores de pedido', 'Importación del catálogo CSV', 'Intercambio de datos GlobalBake', 'Acceso y entorno'];
     const sections = ['overview', 'items', 'recipes', 'workbook', 'products', 'customers', 'orders', 'imports', 'sync', 'settings'];

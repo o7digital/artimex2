@@ -32,16 +32,16 @@ const href = `mailto:${brand.email}?subject=${encodeURIComponent(t.subject)}&bod
 ---
 <section class="vendors-section section-wrap" id="vendors" aria-labelledby="vendors-title">
   <div class="vendors-heading reveal">
-    <p class="eyebrow">{t.eyebrow}</p>
-    <h2 id="vendors-title">{t.first}<br /><em>{t.second}</em></h2>
-    <p class="vendors-body">{t.body}</p>
-    <p class="vendors-note">{t.note}</p>
+    <p class="eyebrow" data-site-field="vendors.eyebrow">{t.eyebrow}</p>
+    <h2 id="vendors-title"><span data-site-field="vendors.first">{t.first}</span><br /><em data-site-field="vendors.second">{t.second}</em></h2>
+    <p class="vendors-body" data-site-field="vendors.body">{t.body}</p>
+    <p class="vendors-note" data-site-field="vendors.note">{t.note}</p>
   </div>
   <div class="vendors-categories reveal">
-    {t.categories.map(([title, body], index) => <article><span class="vendor-number">0{index + 1}</span><div><h3>{title}</h3><p>{body}</p></div></article>)}
+    {t.categories.map(([title, body], index) => <article><span class="vendor-number">0{index + 1}</span><div><h3 data-site-field={`vendors.${index}.title`}>{title}</h3><p data-site-field={`vendors.${index}.body`}>{body}</p></div></article>)}
   </div>
   <div class="vendors-invitation reveal">
-    <div><h3>{t.invitation}</h3><p>{t.detail}</p></div>
+    <div><h3 data-site-field="vendors.invitation">{t.invitation}</h3><p data-site-field="vendors.detail">{t.detail}</p></div>
     <a class="button button-dark" href={href}>{t.cta}<Icon /></a>
   </div>
 </section>

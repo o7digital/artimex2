@@ -11,3 +11,22 @@
 /* Language stays available before and after sign-in. */
 .login-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.language-control{display:grid;gap:4px;margin:0;flex-shrink:0;font-size:14px;color:var(--muted)}.language-control select{width:auto;min-width:125px;min-height:44px;padding-block:9px;background-color:#fff;color:var(--ink)}.account .language-control{margin-right:6px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 @media(max-width:760px){.login-top{gap:12px}.login-top .brand img{width:115px}.language-control select{min-width:112px;font-size:14px}.account{gap:0}.account .avatar,.account .account-details{display:none}.account .language-control{margin:0}.breadcrumbs{min-width:0}.breadcrumbs>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.topbar{gap:10px}.workspace-footer{flex-wrap:wrap;gap:8px}}
+
+.site-editor-toolbar,.site-editor-actions{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
+.site-editor-toolbar{justify-content:space-between}
+.site-editor-toolbar label{min-width:138px;margin:0}
+.site-editor-toolbar [aria-pressed=true]{border-color:#236241;color:#236241;background:#e8f3ec}
+.site-editor-status{font-size:14px;margin:14px 0;min-height:1.5em}
+.site-editor-workspace{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px;align-items:start}
+.site-editor-workspace iframe{width:100%;height:76vh;min-height:480px;border:1px solid #d6d0c2;border-radius:8px;background:#f4efe6}
+.site-editor-inspector{display:grid;gap:12px;min-width:0}
+.site-editor-mark{border:1px solid currentColor;border-radius:8px;padding:12px;margin:0;font-size:14px;overflow-wrap:anywhere}
+.site-editor-mark summary{cursor:pointer;font-weight:700}
+.site-editor-mark strong,.site-editor-mark label{display:block;margin:7px 0}
+.site-editor-mark p{margin:8px 0}
+.site-editor-mark label:last-of-type{margin-top:10px}
+.site-editor-mark input,.site-editor-mark select{width:100%;min-width:0}
+.editing-text{background:#effaf3;color:#22613f;font-weight:700}
+.editing-seo{background:#fff4f4;color:#982e3c}
+.editing-media{background:#edf5ff;color:#26568f}
+@media(max-width:1150px){.site-editor-workspace{grid-template-columns:1fr}.site-editor-inspector{grid-row:1;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));align-items:start}}

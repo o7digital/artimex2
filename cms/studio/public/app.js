@@ -1,5 +1,6 @@
 import { t, message, getLocale, initializeLanguage } from '/i18n.js';
 import { createErpViews } from '/erp.js';
+import { mountSiteEditor } from '/site-editor.js';
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 initializeLanguage();
@@ -17,11 +18,11 @@ const paths = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="m10 3-1 3-3 1-3 3v4l3 3 3 1 1 3h4l1-3 3-1 3-3v-4l-3-3-3-1-1-3h-4Z"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.overview}</svg>`;
-const nav = [['overview', t("Resumen")], ['items', t("Referencial ERP")], ['recipes', t("Formulaciones")], ['workbook', t("Importar formulaciones")], ['products', t("Catálogo de la tienda")], ['customers', t("Clientes")], ['orders', t("Pedidos")], ['imports', t("Importar catálogo CSV")], ['sync', t("Intercambios XML")], ['settings', t("Acceso y entorno")]];
+const nav = [['overview', t("Resumen")], ['website', getLocale() === 'es' ? 'Editor del sitio' : 'Website editor'], ['items', t("Referencial ERP")], ['recipes', t("Formulaciones")], ['workbook', t("Importar formulaciones")], ['products', t("Catálogo de la tienda")], ['customers', t("Clientes")], ['orders', t("Pedidos")], ['imports', t("Importar catálogo CSV")], ['sync', t("Intercambios XML")], ['settings', t("Acceso y entorno")]];
 const state = { user: null, import: null, jobTimer: null, renderId: 0 };
-let toastTimer;
+let toastTimer, unmountSiteEditor;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6000); }
-function showLogin() { state.user = null; state.import = null; state.renderId++; $('#studio-view').hidden = true; $('#login-view').hidden = false; $('#editor').close(); $('#editor-body').replaceChildren(); $('#page').replaceChildren(); clearTimeout(state.jobTimer); }
+function showLogin() { unmountSiteEditor?.(); state.user = null; state.import = null; state.renderId++; $('#studio-view').hidden = true; $('#login-view').hidden = false; $('#editor').close(); $('#editor-body').replaceChildren(); $('#page').replaceChildren(); clearTimeout(state.jobTimer); }
 async function api(path, method = 'GET', data) {
   const response = await fetch(path, { method, headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data), credentials: 'same-origin' });
   const result = await response.json();
@@ -56,6 +57,8 @@ async function initialize() {
 }
 window.addEventListener('hashchange', () => { toggleNav(false); if (state.user) render(); });
 async function render() {
+  unmountSiteEditor?.();
+  unmountSiteEditor = undefined;
   const section = (location.hash.slice(1) || 'overview').split('?')[0];
   const selected = nav.find(([key]) => key === section) || nav[0];
   const id = ++state.renderId; clearTimeout(state.jobTimer);
@@ -64,6 +67,12 @@ async function render() {
   $('#page').innerHTML = `<p class="loading" role="status">${t("Cargando tu espacio…")}</p>`;
   try {
     if (selected[0] === 'overview') await overview(id);
+    else if (selected[0] === 'website') {
+      const locale = getLocale();
+      const es = locale === 'es';
+      $('#page').innerHTML = header('ARTIMEX BAKERY', selected[1], es ? 'Edita la página de inicio en inglés y español.' : 'Edit the home page in English and Spanish.') + '<div id="site-editor"></div>';
+      unmountSiteEditor = mountSiteEditor($('#site-editor'), { api, locale, preview: state.user.preview });
+    }
     else if (['items', 'recipes', 'workbook'].includes(selected[0])) await erpViews.render(selected[0], id);
     else if (['products', 'customers', 'orders'].includes(selected[0])) await list(selected[0], 1, '', id);
     else if (selected[0] === 'imports') await imports(id);

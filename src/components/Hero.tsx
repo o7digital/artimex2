@@ -20,6 +20,7 @@ export default function Hero({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (window.parent !== window && new URLSearchParams(location.search).get('studio') === '1') setPaused(true);
     const update = () => setReduced(media.matches);
     const visibility = () => setHidden(document.hidden);
     update();
@@ -45,15 +46,15 @@ export default function Hero({ locale }: { locale: Locale }) {
       {scenes.map((item, i) => <div key={item.image} className={`hero-scene ${i === index ? 'is-active' : ''}`}>
         <picture>
           <source media="(max-width: 650px)" srcSet={`/images/${item.image}-mobile.webp`} />
-          <img src={`/images/${item.image}.webp`} alt="" width="1672" height="941" loading={i === 0 ? 'eager' : 'lazy'} fetchPriority={i === 0 ? 'high' : 'low'} decoding="async" />
+          <img data-site-photo={`photo.hero.${i}`} src={`/images/${item.image}.webp`} alt="" width="1672" height="941" loading={i === 0 ? 'eager' : 'lazy'} fetchPriority={i === 0 ? 'high' : 'low'} decoding="async" />
         </picture>
       </div>)}
     </div>
     <div className="hero-shade" />
     <div className="hero-copy" key={index} aria-live={paused ? 'polite' : 'off'}>
-      <p className="eyebrow hero-eyebrow"><span />{scene.kicker}</p>
-      <h1>{scene.first}<br /><em>{scene.second}</em></h1>
-      <p className="hero-description">{scene.body}</p>
+      <p className="eyebrow hero-eyebrow"><span /><span data-site-field={`hero.${index}.kicker`}>{scene.kicker}</span></p>
+      <h1><span data-site-field={`hero.${index}.first`}>{scene.first}</span><br /><em data-site-field={`hero.${index}.second`}>{scene.second}</em></h1>
+      <p className="hero-description" data-site-field={`hero.${index}.body`}>{scene.body}</p>
       <a className="button button-ivory" href={scene.href}>{index === 2 ? t.story : t.explore}<Arrow /></a>
     </div>
     <a className="hero-scroll-down" href="#essence" aria-label={locale === 'es' ? 'Bajar y descubrir Artimex' : 'Scroll down to discover Artimex'}>

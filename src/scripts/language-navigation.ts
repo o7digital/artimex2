@@ -6,7 +6,7 @@ const readingOffset = () => (document.querySelector('header')?.getBoundingClient
 // Use the section being read, even when the URL still points to an earlier section.
 const currentPosition = (link?: HTMLAnchorElement) => {
   const offset = readingOffset();
-  const section = link?.closest<HTMLElement>('#site-footer') || [...sections].reverse().find(element => element.getBoundingClientRect().top <= offset);
+  const section = link?.closest<HTMLElement>('#site-footer') || [...sections].reverse().find(element => !element.hidden && element.getBoundingClientRect().top <= offset);
   return {
     section: section?.id || 'top',
     progress: section ? Math.max(0, Math.min(1, (offset - section.getBoundingClientRect().top) / section.offsetHeight)) : 0,

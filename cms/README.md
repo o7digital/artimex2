@@ -15,6 +15,14 @@ Le compte initial utilise l’adresse `ADMIN_EMAIL` de Directus. Son mot de pass
 
 Seule l’adresse `STUDIO_ADMIN_EMAIL`, ou un rôle explicitement désigné par `STUDIO_EDITOR_ROLE_ID`, peut ouvrir le Studio. Aucun compte client de boutique n’a encore de connexion personnelle.
 
+## Éditeur du site sur dev
+
+Dans le Studio, « Website editor » ou « Editor del sitio » affiche la vraie page d’accueil de prévisualisation. L’anglais et l’espagnol ont chacun leur brouillon. Les textes verts s’éditent dans le rendu. Le panneau bleu accepte des liens HTTPS de photos JPG, PNG, WebP ou AVIF et de vidéos MP4 ou WebM. Les titres et légendes de vidéos sont verts. Les métadonnées et les blocs SEO rouges sont en lecture seule.
+
+« Save draft » garde les changements dans Directus. « Publish to dev » actualise le site de prévisualisation. Le compte technique Vercel ne peut lire que le contenu publié. La collection `site_editorial_revisions` conserve les révisions par langue.
+
+L’initialisation de la collection est additive et utilise le service Directus de l’environnement Railway `dev`. Depuis la racine, lancer `railway run --no-local --project 6ff86a60-1430-4cee-825b-e3238ff78075 --environment dev --service directus -- node cms/provision-site-content.mjs`. Le proxy Vercel utilise le `COMMERCE_STUDIO_URL` déjà configuré pour la branche `dev`.
+
 ## Données et fonctionnalités installées
 
 Le Studio possède également un **référentiel ERP privé partagé**, avec les articles, composants et formulations extraits du rapport Excel GlobalBake. Les variantes et les pourcentages d’origine sont conservés. Les fiches commerciales peuvent référencer les mêmes articles sans exposer les recettes. Voir [le modèle ERP, l’import réel et ses limites](erp.md).

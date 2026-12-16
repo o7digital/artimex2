@@ -10,15 +10,15 @@ const t = copy[locale].careers;
 ---
 <section class="careers-section section-wrap" id="careers" aria-labelledby="careers-title">
   <figure class="careers-photo reveal">
-    <picture><source media="(max-width:700px)" srcset="/images/hero-hands-mobile.webp" /><img src="/images/hero-hands.webp" alt={t.photo} width="1672" height="941" loading="lazy" decoding="async" /></picture>
-    <figcaption><span class="eyebrow">{t.note}</span><p>{t.caption}</p></figcaption>
+    <picture><source media="(max-width:700px)" srcset="/images/hero-hands-mobile.webp" /><img data-site-photo="photo.careers" src="/images/hero-hands.webp" alt={t.photo} width="1672" height="941" loading="lazy" decoding="async" /></picture>
+    <figcaption><span class="eyebrow" data-site-field="careers.note">{t.note}</span><p data-site-field="careers.caption">{t.caption}</p></figcaption>
   </figure>
   <div class="careers-copy reveal">
-    <p class="eyebrow">{t.eyebrow}</p>
-    <h2 id="careers-title">{t.first}<br /><em>{t.second}</em></h2>
-    <p class="careers-description">{t.body}</p>
+    <p class="eyebrow" data-site-field="careers.eyebrow">{t.eyebrow}</p>
+    <h2 id="careers-title"><span data-site-field="careers.first">{t.first}</span><br /><em data-site-field="careers.second">{t.second}</em></h2>
+    <p class="careers-description" data-site-field="careers.body">{t.body}</p>
     <button type="button" class="button button-dark careers-email" data-careers aria-haspopup="dialog" aria-controls="careers-dialog">{t.link}<Icon /></button>
-    <p class="careers-note">{t.resume}</p>
+    <p class="careers-note" data-site-field="careers.resume">{t.resume}</p>
     <a class="careers-privacy" href={privacyPaths[locale]}>{t.privacy}</a>
   </div>
 </section>
@@ -26,8 +26,8 @@ const t = copy[locale].careers;
   <button type="button" class="dialog-close" data-careers-close aria-label={copy[locale].contact.close}><Icon name="close" /></button>
   <div class="contact-decoration" aria-hidden="true"><Logo class="dialog-logo" decorative /></div>
   <div class="contact-inner">
-    <p class="eyebrow">{t.eyebrow}</p><h2 id="careers-dialog-title">{t.first} {t.second}</h2>
-    <p class="contact-intro">{t.body}</p>
+    <p class="eyebrow">{t.eyebrow}</p><h2 id="careers-dialog-title"><span data-site-copy="careers.first">{t.first}</span> <span data-site-copy="careers.second">{t.second}</span></h2>
+    <p class="contact-intro" data-site-copy="careers.body">{t.body}</p>
     <ContactForm locale={locale} id="careers-form" careers />
     <a class="careers-privacy" href={privacyPaths[locale]}>{t.privacy}</a>
   </div>

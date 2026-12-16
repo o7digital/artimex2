@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { InputError, validateProduct, validateCustomer, readCsv, previewImport, inspectXml, makeOrder, stableId, checksum } from './commerce.mjs';
 import { createErp } from './erp.mjs';
 import { publicProduct, publicProductFields } from './catalog-contract.mjs';
+import { createSiteContent } from './site-content.mjs';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const collections = { products: 'commerce_products', customers: 'commerce_customers', orders: 'commerce_orders', imports: 'commerce_imports', sync: 'commerce_sync_jobs' };
@@ -55,6 +56,8 @@ export function createStudioServer(options = {}) {
     return payload;
   }
   const erp = createErp({ api });
+  const editorial = createSiteContent(api);
+  const previewOrigin = new URL(config.preview).origin;
   const owner = profile => profile?.email?.toLowerCase() === config.adminEmail.toLowerCase() || (config.editorRole && (profile?.role?.id || profile?.role) === config.editorRole);
   async function authenticate(req, res) {
     const s = session(req);
@@ -113,14 +116,19 @@ export function createStudioServer(options = {}) {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; font-src 'self'; connect-src 'self'; frame-src ${previewOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
     try {
       const url = new URL(req.url, config.origin), path = url.pathname;
+      const editorialLocale = /^\/(?:api\/)?site-content\/(en|es)$/.exec(path)?.[1];
       if (!['GET', 'HEAD', 'POST', 'PATCH'].includes(req.method)) { res.setHeader('Allow', 'GET, HEAD, POST, PATCH'); throw new InputError('Método no permitido.', 405); }
       if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== config.origin) throw new InputError('Origen no permitido.', 403);
       if (path === '/health' && req.method === 'GET') {
         const response = await config.fetch(`${config.cms.replace(/\/$/, '')}/server/ping`, { signal: AbortSignal.timeout(5000) });
         return send(res, { status: response.ok ? 'ok' : 'unavailable', environment: 'dev' }, response.ok ? 200 : 503);
+      }
+      if (editorialLocale && path.startsWith('/site-content/') && req.method === 'GET') {
+        if (!config.readToken) throw new InputError('Contenido no configurado.', 503);
+        return send(res, await editorial.published(editorialLocale, config.readToken));
       }
       if (path === '/catalog' && req.method === 'GET') {
         if (!config.readToken) throw new InputError('Catálogo no configurado.', 503);
@@ -153,6 +161,8 @@ export function createStudioServer(options = {}) {
       }
       if (path.startsWith('/api/')) {
         const s = await authenticate(req, res), token = s.access;
+        if (editorialLocale && req.method === 'GET') return send(res, await editorial.edit(editorialLocale, token));
+        if (editorialLocale && req.method === 'PATCH') return send(res, await editorial.edit(editorialLocale, token, await body(req)));
         if (path.startsWith('/api/erp/')) return send(res, await erp.handle(path, req.method, url, token, ['POST', 'PATCH'].includes(req.method) ? await body(req) : undefined));
         if (path === '/api/me' && req.method === 'GET') return send(res, { name: s.profile.first_name || 'Olivier', email: s.profile.email, preview: config.preview, directus: config.cmsPublic || config.cms, environment: 'dev' });
         if (path === '/api/overview' && req.method === 'GET') {
@@ -241,7 +251,7 @@ export function createStudioServer(options = {}) {
         throw new InputError('Ruta no encontrada.', 404);
       }
       if (!['GET', 'HEAD'].includes(req.method)) throw new InputError('Ruta no encontrada.', 404);
-      const files = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/erp.js': ['erp.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'], '/logo.png': ['logo.png', 'image/png'], '/bakery.webp': ['bakery.webp', 'image/webp'], '/sans.woff2': ['sans.woff2', 'font/woff2'], '/serif.woff2': ['serif.woff2', 'font/woff2'] };
+      const files = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/erp.js': ['erp.js', 'text/javascript'], '/site-editor.js': ['site-editor.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'], '/logo.png': ['logo.png', 'image/png'], '/bakery.webp': ['bakery.webp', 'image/webp'], '/sans.woff2': ['sans.woff2', 'font/woff2'], '/serif.woff2': ['serif.woff2', 'font/woff2'] };
       if (!files[path]) throw new InputError('Ruta no encontrada.', 404);
       const [file, type] = files[path];
       const bytes = await readFile(new URL(`./public/${file}`, import.meta.url));
