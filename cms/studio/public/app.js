@@ -24,11 +24,12 @@ const paths = {
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.overview}</svg>`;
 const nav = [['overview', t("Resumen")], ['website', getLocale() === 'es' ? 'Editor del sitio' : 'Website editor'], ['items', t("Referencial ERP")], ['recipes', t("Formulaciones")], ['workbook', t("Importar formulaciones")], ['products', t("Catálogo de la tienda")], ['customers', t("Clientes")], ['orders', t("Pedidos")], ['imports', t("Importar catálogo CSV")], ['sync', t("Intercambios XML")], ['settings', t("Acceso y entorno")]];
 const state = { user: null, import: null, jobTimer: null, renderId: 0, productFilterFocus: false };
-let toastTimer, unmountSiteEditor;
+let toastTimer, unmountSiteEditor, productPhotoUrl;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6000); }
 function showLogin() { unmountSiteEditor?.(); state.user = null; state.import = null; state.renderId++; $('#studio-view').hidden = true; $('#login-view').hidden = false; $('#editor').close(); $('#editor-body').replaceChildren(); $('#page').replaceChildren(); clearTimeout(state.jobTimer); }
 async function api(path, method = 'GET', data) {
-  const response = await fetch(path, { method, headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data), credentials: 'same-origin' });
+  const multipart = data instanceof FormData;
+  const response = await fetch(path, { method, headers: data === undefined || multipart ? {} : { 'Content-Type': 'application/json' }, body: data === undefined || multipart ? data : JSON.stringify(data), credentials: 'same-origin' });
   const result = await response.json();
   if (!response.ok) { if (response.status === 401) showLogin(); throw new Error(message(result.error) || t("No se pudo completar la solicitud.")); }
   return result;
@@ -44,6 +45,7 @@ $('#menu-toggle').onclick = () => toggleNav(!$('#sidebar').classList.contains('o
 $('#nav-backdrop').onclick = () => toggleNav(false);
 $('#close-editor').onclick = () => $('#editor').close();
 $('#editor').addEventListener('close', () => $('#customer-credentials')?.replaceChildren());
+$('#editor').addEventListener('close', releaseProductPhoto);
 $('#editor').addEventListener('click', event => { if (event.target === $('#editor')) { const r = $('#editor').getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) $('#editor').close(); } });
 $('#login-form').onsubmit = async event => {
   event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button'); button.disabled = true; $('#login-error').textContent = '';
@@ -135,8 +137,9 @@ function productRows(rows) {
       const description = row[`description_${locale}`]?.trim();
       const details = [...new Set([alternate, description])].filter(value => value && value !== name);
       const category = Object.hasOwn(categoryLabels, row.category) ? categoryLabels[row.category] : t("Sin categoría");
-      const image = row.image_url
-        ? `<img class="product-photo" src="${esc(row.image_url)}" alt="" loading="lazy">`
+      const source = productPhotoSource(row);
+      const image = source
+        ? `<img class="product-photo" src="${esc(source)}" alt="" loading="lazy">`
         : '<span class="product-placeholder" aria-hidden="true">A</span>';
       return `<tr>
         <td><div class="cell-title">${image}<div><strong>${esc(name)}</strong>${details.map(value => `<small>${esc(value)}</small>`).join('')}</div></div></td>
@@ -206,15 +209,103 @@ async function list(name, { page = 1, search = '', category = '' } = {}, id = st
 }
 const input = (name, label, value = '', options = '') => `<label>${label}<input name="${name}" value="${esc(value ?? '')}" ${options}></label>`;
 function select(name, label, values, value) { return `<label>${label}<select name="${name}">${values.map(item => { const [key, text] = Array.isArray(item) ? item : [item, labels[item] || item]; return `<option value="${esc(key)}" ${key === value ? 'selected' : ''}>${esc(text)}</option>`; }).join('')}</select></label>`; }
+function productPhotoSource(row) {
+  return row.image_file ? `/api/product-photos/${encodeURIComponent(row.image_file)}` : row.image_url || '';
+}
+function releaseProductPhoto() {
+  if (productPhotoUrl) URL.revokeObjectURL(productPhotoUrl);
+  productPhotoUrl = undefined;
+}
+function productPhotoFields(row) {
+  return `<fieldset class="field-full product-image-editor">
+    <legend>${t("Foto del producto")}</legend>
+    <div class="product-image-preview">
+      <img id="product-image" alt="${t("Vista previa de la foto del producto")}" hidden>
+      <p id="product-image-empty" class="help">${t("Este producto no tiene foto.")}</p>
+    </div>
+    <div class="product-image-controls">
+      <label>${t("Subir una foto")}<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <p class="help">${t("JPG, PNG o WebP · Hasta 8 MB")}</p>
+      ${input('image_url', t("Fotografía · URL HTTPS"), row.image_url, 'type="url" maxlength="2000"')}
+      <button type="button" class="text-button" id="remove-product-photo">${t("Quitar foto")}</button>
+      <input name="remove_photo" type="hidden" value="">
+      <label class="check-label"><input name="image_illustrative" type="checkbox" ${row.image_illustrative ? 'checked' : ''}><span>${t("Imagen ilustrativa de la familia de producto")}</span></label>
+      <p id="product-image-status" class="help" role="status" hidden></p>
+    </div>
+  </fieldset>`;
+}
+function bindProductPhoto(form, row) {
+  const elements = form.elements;
+  const preview = $('#product-image');
+  const empty = $('#product-image-empty');
+  const remove = $('#remove-product-photo');
+  const status = $('#product-image-status');
+  const show = source => {
+    preview.hidden = !source;
+    empty.hidden = Boolean(source);
+    remove.hidden = !source;
+    if (source) preview.src = source;
+    else preview.removeAttribute('src');
+  };
+  const report = text => {
+    status.textContent = text;
+    status.hidden = !text;
+  };
+  const showUrl = () => {
+    const source = elements.image_url.value.trim();
+    if (source.startsWith('https://')) show(source);
+    else show(!source && row.image_file && !elements.remove_photo.value ? productPhotoSource(row) : '');
+  };
+  preview.onerror = () => report(t("No se pudo mostrar la foto."));
+  elements.photo.onchange = () => {
+    releaseProductPhoto();
+    report('');
+    const file = elements.photo.files[0];
+    if (!file) { showUrl(); return; }
+    if (!file.size) {
+      elements.photo.value = '';
+      showUrl();
+      report(t("Selecciona una foto JPG, PNG o WebP."));
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      elements.photo.value = '';
+      showUrl();
+      report(t("La foto no puede superar 8 MB."));
+      return;
+    }
+    elements.remove_photo.value = '';
+    elements.image_illustrative.checked = false;
+    productPhotoUrl = URL.createObjectURL(file);
+    show(productPhotoUrl);
+  };
+  elements.image_url.oninput = () => {
+    elements.photo.value = '';
+    elements.remove_photo.value = '';
+    releaseProductPhoto();
+    report('');
+    showUrl();
+  };
+  remove.onclick = () => {
+    elements.photo.value = '';
+    elements.image_url.value = '';
+    elements.image_illustrative.checked = false;
+    elements.remove_photo.value = row.image_file ? '1' : '';
+    releaseProductPhoto();
+    report('');
+    show('');
+  };
+  show(productPhotoSource(row));
+}
 async function editForm(name, row) {
   const product = name === 'products';
   let fields;
-  if (product) fields = input('name_es', t("Nombre en español"), row.name_es, 'maxlength="2000"') + input('name_en', t("Nombre en inglés"), row.name_en, 'maxlength="2000"') +
+  if (product) fields = productPhotoFields(row) + input('name_es', t("Nombre en español"), row.name_es, 'maxlength="2000"') + input('name_en', t("Nombre en inglés"), row.name_en, 'maxlength="2000"') +
     input('globalbake_sku', 'SKU GlobalBake', row.globalbake_sku, 'maxlength="120"') + select('status', t("Estado"), row.id ? ['draft', 'published', 'archived'] : ['draft'], row.status || 'draft') +
     input('price', t("Precio B2C por pieza · USD"), row.price_cents === null || row.price_cents === undefined ? '' : (row.price_cents / 100).toFixed(2), 'type="number" min="0" max="1000000" step="0.01"') + input('stock_quantity', t("Stock en piezas"), row.stock_quantity, 'type="number" min="0" max="100000000" step="1"') +
     input('units_per_case', t("Piezas por caja"), row.units_per_case, 'type="number" min="1" max="100000000" step="1"') + select('category', t("Categoría"), categoryOptions, row.category || 'other') +
     `<label class="field-full">${t("Descripción en español")}<textarea name="description_es" maxlength="8000">${esc(row.description_es)}</textarea></label><label class="field-full">${t("Descripción en inglés")}<textarea name="description_en" maxlength="8000">${esc(row.description_en)}</textarea></label>` +
-    `<div class="field-full">${input('image_url', t("Fotografía · URL HTTPS"), row.image_url, 'type="url" maxlength="2000"')}<p class="help">${t("Usa una fotografía del producto alojada en una URL HTTPS.")}</p><label class="check-label"><input name="image_illustrative" type="checkbox" ${row.image_illustrative ? 'checked' : ''}><span>${t("Imagen ilustrativa de la familia de producto")}</span></label></div><div class="field-full"><label class="check-label"><input name="enabled_b2c" type="checkbox" ${row.enabled_b2c ? 'checked' : ''}><span>${t("Mostrar en el catálogo para particulares")}</span></label><label class="check-label"><input name="enabled_b2b" type="checkbox" ${row.enabled_b2b ? 'checked' : ''}><span>${t("Mostrar en el catálogo para profesionales")}</span></label></div>`;
+    `<div class="field-full"><label class="check-label"><input name="enabled_b2c" type="checkbox" ${row.enabled_b2c ? 'checked' : ''}><span>${t("Mostrar en el catálogo para particulares")}</span></label><label class="check-label"><input name="enabled_b2b" type="checkbox" ${row.enabled_b2b ? 'checked' : ''}><span>${t("Mostrar en el catálogo para profesionales")}</span></label></div>`;
   else fields = input('name', t("Nombre"), row.name, 'required maxlength="2000"') + input('email', t("Correo electrónico"), row.email, 'type="email" required maxlength="254"') + input('company', t("Empresa"), row.company) + select('customer_type', t("Tipo de cliente"), ['personal', 'business'], row.customer_type || 'personal') + select('status', t("Estado de la cuenta"), ['pending', 'approved', 'archived'], row.status || 'pending') + input('globalbake_customer_id', t("Referencia cliente GlobalBake"), row.globalbake_customer_id) + `<label class="field-full">${t("Dirección de entrega")}<textarea name="delivery_address">${esc(row.delivery_address)}</textarea></label><label class="field-full">${t("Notas privadas")}<textarea name="notes" maxlength="8000">${esc(row.notes)}</textarea></label>`;
   const account = !product && row.id && row.status !== 'archived' ? `<section class="customer-access">
     <h3>${t("Acceso de cliente")}</h3>
@@ -222,6 +313,7 @@ async function editForm(name, row) {
     <div id="customer-credentials"></div>
   </section>` : '';
   dialog(`${row.id ? t("Editar") : t("Nuevo")} ${product ? t("producto") : t("cliente")}`, `<form id="item-form"><div class="fields">${fields}</div><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="button" id="cancel-edit">${t("Cancelar")}</button><button type="submit" class="button primary">${t("Guardar cambios")}</button></div></form>${account}`);
+  if (product) bindProductPhoto($('#item-form'), row);
   const issue = $('#issue-customer-access');
   if (issue) issue.onclick = async () => {
     const reset = Boolean(row.account_user);
@@ -243,7 +335,18 @@ async function editForm(name, row) {
   $('#item-form').onsubmit = async event => {
     event.preventDefault(); const form = event.currentTarget, button = form.querySelector('[type=submit]'), values = Object.fromEntries(new FormData(form)); button.disabled = true;
     if (product) { values.price_cents = values.price === '' ? null : Math.round(Number(values.price) * 100); delete values.price; for (const key of ['stock_quantity', 'units_per_case']) values[key] = values[key] === '' ? null : Number(values[key]); values.enabled_b2c = form.elements.enabled_b2c.checked; values.enabled_b2b = form.elements.enabled_b2b.checked; values.image_illustrative = form.elements.image_illustrative.checked; }
-    try { await api(`/api/${name}${row.id ? `/${row.id}` : ''}`, row.id ? 'PATCH' : 'POST', values); $('#editor').close(); toast(t("Cambios guardados.")); await render(); } catch (error) { formError(form, error); } finally { button.disabled = false; }
+    let payload = values;
+    if (product) {
+      const { photo, remove_photo, ...fields } = values;
+      if (remove_photo) fields.image_file = null;
+      payload = fields;
+      if (photo?.size) {
+        payload = new FormData();
+        payload.set('product', JSON.stringify(fields));
+        payload.set('photo', photo);
+      }
+    }
+    try { await api(`/api/${name}${row.id ? `/${row.id}` : ''}`, row.id ? 'PATCH' : 'POST', payload); $('#editor').close(); toast(t("Cambios guardados.")); await render(); } catch (error) { formError(form, error); } finally { button.disabled = false; }
   };
 }
 async function allItems(name) {

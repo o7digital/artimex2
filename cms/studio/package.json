@@ -2,11 +2,17 @@
   "name": "artimex-commerce-studio",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test *.test.mjs",
-    "check": "node --check server.mjs && node --check commerce.mjs && node --check erp.mjs && node --check gb-workbook.mjs && node --check site-content.mjs && node --check customer-accounts.mjs && node --check customer-page.mjs && node --check public/app.js && node --check public/erp.js && node --check public/i18n.js && node --check public/site-editor.js && node --check public/customer-account.js"
+    "check": "node --check server.mjs && node --check commerce.mjs && node --check erp.mjs && node --check gb-workbook.mjs && node --check site-content.mjs && node --check customer-accounts.mjs && node --check customer-page.mjs && node --check product-photos.mjs && node --check public/app.js && node --check public/erp.js && node --check public/i18n.js && node --check public/site-editor.js && node --check public/customer-account.js"
   },
-  "dependencies": { "csv-parse": "7.0.3", "fast-xml-parser": "5.12.1" }
+  "dependencies": {
+    "csv-parse": "7.0.3",
+    "fast-xml-parser": "5.12.1",
+    "sharp": "0.35.6"
+  }
 }

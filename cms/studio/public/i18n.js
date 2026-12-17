@@ -1,5 +1,17 @@
 // Explicit interface copy only. Imported product names, source values and form inputs are never translated.
 export const english = {
+  "Foto del producto": "Product photo",
+  "Vista previa de la foto del producto": "Product photo preview",
+  "Este producto no tiene foto.": "No product photo yet.",
+  "Subir una foto": "Upload a photo",
+  "JPG, PNG o WebP · Hasta 8 MB": "JPG, PNG or WebP · Up to 8 MB",
+  "Quitar foto": "Remove photo",
+  "No se pudo mostrar la foto.": "The photo couldn’t be displayed.",
+  "La foto no puede superar 8 MB.": "The photo must be 8 MB or smaller.",
+  "Selecciona una foto JPG, PNG o WebP válida.": "Choose a valid JPG, PNG or WebP photo.",
+  "Selecciona una foto JPG, PNG o WebP.": "Choose a JPG, PNG or WebP photo.",
+  "El almacenamiento de fotos no está configurado.": "Photo storage has not been configured.",
+  "No se pudo leer la foto del producto.": "The product photo could not be read.",
   "Acceso de cliente": "Customer sign-in",
   "Cuenta vinculada": "Account linked",
   "Sin cuenta": "No account",

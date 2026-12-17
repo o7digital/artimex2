@@ -295,6 +295,42 @@
 .studio-shell #editor-body { padding: 26px 28px; }
 .studio-shell .customer-access { background: var(--accent-soft); }
 .studio-shell .customer-access h3 { font: 700 21px var(--sans); }
+.studio-shell .product-image-editor {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 22px;
+  min-width: 0;
+  margin: 0 0 22px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.studio-shell .product-image-editor legend { padding: 0 6px; font-weight: 700; }
+.studio-shell .product-image-preview {
+  display: grid;
+  place-items: center;
+  min-height: 190px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.studio-shell .product-image-preview img { width: 100%; height: 190px; object-fit: contain; }
+.studio-shell .product-image-preview p { padding: 12px; text-align: center; }
+.studio-shell .product-image-controls > label { margin: 0 0 7px; }
+.studio-shell .product-image-controls > p { margin: 4px 0 12px; }
+.studio-shell .product-image-controls input[type=file] { padding: 8px; }
+.studio-shell .product-image-controls input::file-selector-button {
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 10px;
+  margin-inline-end: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
 .studio-shell .toast { color: #fff; background: #334535; border-left: 4px solid #c09371; }
 .studio-shell .site-editor-toolbar [aria-pressed="true"] { color: #3d624e; background: #edf2ec; border-color: #a8bca8; }
 .studio-shell .site-editor-workspace iframe { border-color: #d9d3c5; border-radius: 12px; }
@@ -334,4 +370,5 @@
   .studio-shell .dialog-head,
   .studio-shell #editor-body { padding: 19px; }
   .studio-shell .login-copy h1 { font-size: clamp(37px, 10vw, 50px); }
+  .studio-shell .product-image-editor { grid-template-columns: 1fr; gap: 12px; }
 }

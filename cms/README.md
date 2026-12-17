@@ -37,7 +37,7 @@ Le Studio possède également un **référentiel ERP privé partagé**, avec les
 
 | Collection | Utilisation |
 | --- | --- |
-| `commerce_products` | SKU ERP unique, noms/descriptions ES/EN, catégorie, photo HTTPS, prix par pièce en cents USD, stock en pièces, conditionnement, canaux B2C/B2B, état et provenance |
+| `commerce_products` | SKU ERP unique, noms/descriptions ES/EN, catégorie, photo Directus ou HTTPS, prix par pièce en cents USD, stock en pièces, conditionnement, canaux B2C/B2B, état et provenance |
 | `commerce_customers` | Particuliers/professionnels, coordonnées privées, approbation et référence client ERP |
 | `commerce_orders` | Brouillons internes, client, livraison, montant calculé et états distincts de paiement/ERP |
 | `commerce_order_lines` | Instantanés des produits, références, quantités et prix |
@@ -97,7 +97,11 @@ Directus et PostgreSQL ont des volumes persistants Railway. Le service Studio es
 
 L’identité de lecture du catalogue est distincte de l’administrateur. Les opérations privées utilisent le jeton de l’utilisateur connecté ; le Studio n’élève pas ses permissions avec un jeton administrateur partagé. Les clés de chiffrement et identifiants restent dans les variables Railway. La rotation de `STUDIO_SESSION_SECRET` invalide les sessions Studio existantes.
 
-Les volumes assurent la persistance, pas une politique de sauvegarde indépendante. Définir rétention, sauvegardes PostgreSQL/fichiers et test de restauration avant ouverture commerciale. Les fiches photos acceptent des URL HTTPS ; l’upload de médias au travers du Studio n’est pas encore inclus. L’administration Directus reste disponible pour les fonctions techniques.
+Les volumes assurent la persistance, pas une politique de sauvegarde indépendante. Définir rétention, sauvegardes PostgreSQL/fichiers et test de restauration avant ouverture commerciale. L’administration Directus reste disponible pour les fonctions techniques.
+
+La fiche produit affiche sa photo et permet de remplacer celle-ci par un fichier JPG, PNG ou WebP jusqu’à 8 Mo, ou par une URL HTTPS. L’enregistrement convertit le fichier en WebP et l’associe à la fiche. Le Studio sert une photo au catalogue public de prévisualisation si elle est liée à un produit publié.
+
+`cms/provision-product-photos.mjs` initialise le champ, le dossier de médias et le compte de lecture de Directus dev. Il utilise le jeton administrateur du service Directus et un fichier privé `ARTIMEX_PRODUCT_PHOTO_TOKEN_FILE` contenant un jeton hexadécimal de 32 octets. Configurer ce même jeton dans la variable privée `STUDIO_PRODUCT_PHOTO_READ_TOKEN` du service Studio Railway dev.
 
 ## Développement, vérification et déploiement
 

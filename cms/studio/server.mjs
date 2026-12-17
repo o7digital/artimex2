@@ -8,6 +8,7 @@ import { hasConchaText, productCategories, publicProduct, publicProductFields } 
 import { createSiteContent } from './site-content.mjs';
 import { createCustomerAccounts } from './customer-accounts.mjs';
 import { customerPage } from './customer-page.mjs';
+import { createProductPhotos, productPhotoLimit } from './product-photos.mjs';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const collections = { products: 'commerce_products', customers: 'commerce_customers', orders: 'commerce_orders', imports: 'commerce_imports', sync: 'commerce_sync_jobs' };
@@ -17,6 +18,7 @@ export function createStudioServer(options = {}) {
     origin: process.env.STUDIO_ORIGIN, adminEmail: process.env.STUDIO_ADMIN_EMAIL,
     editorRole: process.env.STUDIO_EDITOR_ROLE_ID, readToken: process.env.STOREFRONT_READ_TOKEN,
     customerRole: process.env.STUDIO_CUSTOMER_ROLE_ID, customerReadToken: process.env.STUDIO_CUSTOMER_READ_TOKEN,
+    photoReadToken: process.env.STUDIO_PRODUCT_PHOTO_READ_TOKEN,
     preview: process.env.STUDIO_PREVIEW_URL || 'https://artimex2-git-dev-olivier-steineur.vercel.app',
     secure: process.env.NODE_ENV === 'production', fetch, ...options,
   };
@@ -63,6 +65,12 @@ export function createStudioServer(options = {}) {
   const erp = createErp({ api });
   const editorial = createSiteContent(api);
   const accounts = createCustomerAccounts({ api, reader: config.customerReadToken, role: config.customerRole });
+  const photos = createProductPhotos({
+    api, assetReader: config.photoReadToken, catalogReader: config.readToken, origin: config.origin,
+    fetchAsset: (id, token) => config.fetch(`${config.cms.replace(/\/$/, '')}/assets/${id}`, {
+      headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(15000),
+    }),
+  });
   const previewOrigin = new URL(config.preview).origin;
   const owner = profile => profile?.email?.toLowerCase() === config.adminEmail.toLowerCase() || (config.editorRole && (profile?.role?.id || profile?.role) === config.editorRole);
   async function refreshSession(req, res, customer = false) {
@@ -89,13 +97,27 @@ export function createStudioServer(options = {}) {
     s.profile = profile;
     return s;
   }
-  async function body(req) {
-    if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw new InputError('Se requiere JSON.', 415);
-    const limit = 3 * 1024 * 1024;
+  async function requestBytes(req, limit) {
     if (Number(req.headers['content-length']) > limit) throw new InputError('Archivo demasiado grande.', 413);
     const chunks = []; let size = 0;
     for await (const chunk of req) { size += chunk.length; if (size > limit) throw new InputError('Archivo demasiado grande.', 413); chunks.push(chunk); }
-    try { return JSON.parse(Buffer.concat(chunks).toString()); } catch { throw new InputError('JSON inválido.'); }
+    return Buffer.concat(chunks);
+  }
+  async function body(req) {
+    if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw new InputError('Se requiere JSON.', 415);
+    const bytes = await requestBytes(req, 3 * 1024 * 1024);
+    try { return JSON.parse(bytes.toString()); } catch { throw new InputError('JSON inválido.'); }
+  }
+  async function productBody(req) {
+    const type = req.headers['content-type'] || '';
+    if (!/^multipart\/form-data;/i.test(type)) return { input: await body(req) };
+    const bytes = await requestBytes(req, productPhotoLimit + 256 * 1024);
+    try {
+      const form = await new Response(bytes, { headers: { 'Content-Type': type } }).formData();
+      const photo = form.get('photo');
+      if (!(photo instanceof File)) throw new Error('Photo missing');
+      return { input: JSON.parse(form.get('product')), photo };
+    } catch { throw new InputError('No se pudo leer la foto del producto.'); }
   }
   function send(res, data, status = 200) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); }
   async function getItem(name, id, access, fields = '*') {
@@ -126,7 +148,7 @@ export function createStudioServer(options = {}) {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-    res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; font-src 'self'; connect-src 'self'; frame-src ${previewOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
+    res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self'; frame-src ${previewOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
     let customerRequest = false;
     try {
       const url = new URL(req.url, config.origin), path = url.pathname;
@@ -164,10 +186,14 @@ export function createStudioServer(options = {}) {
       if (path === '/catalog' && req.method === 'GET') {
         if (!config.readToken) throw new InputError('Catálogo no configurado.', 503);
         const filter = encodeURIComponent(JSON.stringify({ status: { _eq: 'published' } }));
-        const result = await api(`/items/commerce_products?filter=${filter}&fields=${publicProductFields.join(',')}&limit=2001&sort=name_es`, config.readToken);
+        const fields = [...publicProductFields, ...(photos.enabled ? ['image_file'] : [])].join(',');
+        const result = await api(`/items/commerce_products?filter=${filter}&fields=${fields}&limit=2001&sort=name_es`, config.readToken);
         if (result.data.length > 2000) throw new InputError('Catálogo demasiado grande. Configura paginación antes de publicar.', 503);
-        return send(res, { products: result.data.map(publicProduct).filter(Boolean), currency: 'USD', checkoutEnabled: false });
+        return send(res, { products: result.data.map(row => publicProduct(row?.image_file
+          ? { ...row, image_url: photos.publicUrl(row.image_file) } : row)).filter(Boolean), currency: 'USD', checkoutEnabled: false });
       }
+      const catalogPhoto = path.match(/^\/catalog\/photos\/([^/]+)$/)?.[1];
+      if (uuid.test(catalogPhoto || '') && ['GET', 'HEAD'].includes(req.method)) return await photos.serve(req, res, catalogPhoto);
       if (path === '/api/login' && req.method === 'POST') {
         const ip = String(req.headers['x-railway-client-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
         const entry = attempts.get(ip) || { count: 0, until: Date.now() + 15 * 60000 };
@@ -192,6 +218,8 @@ export function createStudioServer(options = {}) {
       }
       if (path.startsWith('/api/')) {
         const s = await authenticate(req, res), token = s.access;
+        const productPhoto = path.match(/^\/api\/product-photos\/([^/]+)$/)?.[1];
+        if (uuid.test(productPhoto || '') && ['GET', 'HEAD'].includes(req.method)) return await photos.serve(req, res, productPhoto, token);
         const access = /^\/api\/customers\/([a-f\d-]+)\/account$/i.exec(path)?.[1];
         if (access && req.method === 'POST') {
           const input = await body(req);
@@ -273,7 +301,7 @@ export function createStudioServer(options = {}) {
           }
           if (['products', 'customers'].includes(name) && ['POST', 'PATCH'].includes(req.method)) {
             if ((req.method === 'PATCH') !== Boolean(id)) throw new InputError('Identificador inválido.');
-            const input = await body(req);
+            const { input, photo } = name === 'products' ? await productBody(req) : { input: await body(req) };
             const validated = name === 'products' ? validateProduct(input, !id) : validateCustomer(input, !id);
             if (id) {
               const current = await getItem(name, id, token);
@@ -287,7 +315,16 @@ export function createStudioServer(options = {}) {
               }
               if (name === 'products' && hasConchaText(combined)) validated.category = 'conchas';
             } else if (validated.status === 'published') throw new InputError('Guarda primero el producto como borrador.');
-            return send(res, (await api(`/items/${collection}${id ? `/${id}` : ''}`, token, id ? 'PATCH' : 'POST', id ? validated : { id: randomUUID(), ...validated })).data, id ? 200 : 201);
+            if (name === 'products' && photos.enabled && validated.image_url) validated.image_file = null;
+            const upload = photo && await photos.upload(photo, token);
+            if (upload) Object.assign(validated, { image_file: upload, image_url: null });
+            try {
+              const saved = await api(`/items/${collection}${id ? `/${id}` : ''}`, token, id ? 'PATCH' : 'POST', id ? validated : { id: randomUUID(), ...validated });
+              return send(res, saved.data, id ? 200 : 201);
+            } catch (error) {
+              if (upload && error.status < 500) await api(`/files/${upload}`, token, 'DELETE').catch(() => {});
+              throw error;
+            }
           }
           if (name === 'orders' && id && req.method === 'PATCH') {
             const input = await body(req);
