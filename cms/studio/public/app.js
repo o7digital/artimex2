@@ -10,6 +10,10 @@ const labels = { draft: t("Borrador"), published: t("Publicado"), archived: t("A
 const badge = value => `<span class="badge ${esc(value)}">${esc(labels[value] || value || t("Pendiente"))}</span>`;
 const paths = {
   overview: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  website: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-11 0v11"/>',
+  items: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v8l9 5 9-5V8m-9 5v8m-4.5-8.5 9-5"/>',
+  recipes: '<path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3m-6 12h8"/>',
+  workbook: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16m-9-5v10"/>',
   products: '<path d="M5 20h14V9a3 3 0 0 0-2-5 5 5 0 0 0-10 0 3 3 0 0 0-2 5v11Z"/><path d="m9 9 2-3m2 6 2-3"/>',
   customers: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m0-16a3 3 0 0 1 0 6m3 3a5 5 0 0 1 3 5v2"/>',
   orders: '<path d="M6 3h12v19l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6m-6 4h3"/>',
@@ -30,7 +34,7 @@ async function api(path, method = 'GET', data) {
   return result;
 }
 function header(kicker, title, description, action = '') { return `<section class="page-head"><div><p class="eyebrow">${kicker}</p><h1>${title}</h1><p>${description}</p></div>${action ? `<div class="head-actions">${action}</div>` : ''}</section>`; }
-function empty(title, description, action = '') { return `<div class="empty"><span class="empty-symbol" aria-hidden="true">A</span><h2>${title}</h2><p>${description}</p>${action}</div>`; }
+function empty(title, description, action = '') { return `<div class="empty"><span class="empty-symbol">${icon(document.body.dataset.section)}</span><h2>${title}</h2><p>${description}</p>${action}</div>`; }
 function notice(content) { return `<div class="notice"><span aria-hidden="true">i</span><div>${content}</div></div>`; }
 function table(columns, rows) { return `<div class="table-wrap"><table><thead><tr>${columns.map(column => `<th scope="col">${column}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`; }
 function dialog(title, html) { $('#editor-title').textContent = title; $('#editor-body').innerHTML = html; $('#editor').showModal(); }
@@ -63,6 +67,7 @@ async function render() {
   const section = (location.hash.slice(1) || 'overview').split('?')[0];
   const selected = nav.find(([key]) => key === section) || nav[0];
   const id = ++state.renderId; clearTimeout(state.jobTimer);
+  document.body.dataset.section = selected[0];
   $('#breadcrumb').textContent = selected[1];
   document.querySelectorAll('[data-nav]').forEach(link => { const active = link.dataset.nav === selected[0]; link.classList.toggle('active', active); if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); });
   $('#page').innerHTML = `<p class="loading" role="status">${t("Cargando tu espacio…")}</p>`;
