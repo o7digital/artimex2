@@ -39,6 +39,7 @@ function toggleNav(open) { $('#sidebar').classList.toggle('open', open); $('#nav
 $('#menu-toggle').onclick = () => toggleNav(!$('#sidebar').classList.contains('open'));
 $('#nav-backdrop').onclick = () => toggleNav(false);
 $('#close-editor').onclick = () => $('#editor').close();
+$('#editor').addEventListener('close', () => $('#customer-credentials')?.replaceChildren());
 $('#editor').addEventListener('click', event => { if (event.target === $('#editor')) { const r = $('#editor').getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) $('#editor').close(); } });
 $('#login-form').onsubmit = async event => {
   event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button'); button.disabled = true; $('#login-error').textContent = '';
@@ -161,7 +162,7 @@ async function list(name, { page = 1, search = '', category = '' } = {}, id = st
       : products ? t("Importa un CSV GlobalBake o crea una ficha de producto.")
         : name === 'customers' ? t("Registra los datos de los clientes y revisa su estado de aprobación.") : t("Crea un borrador con un cliente aprobado y precios confirmados."));
   else if (products) contents = productRows(rows);
-  else if (name === 'customers') contents = table([t("Cliente"), t("Correo"), t("Tipo"), t("Estado"), ''], rows.map(row => `<tr><td><div class="cell-title"><span class="product-placeholder" aria-hidden="true">${esc(row.name?.slice(0, 1))}</span><div><strong>${esc(row.name)}</strong><small>${esc(row.company)}</small></div></div></td><td>${esc(row.email)}</td><td>${badge(row.customer_type)}</td><td>${badge(row.status)}</td><td><button class="text-button" data-edit="${row.id}">${t("Editar")}</button></td></tr>`));
+  else if (name === 'customers') contents = table([t("Cliente"), t("Correo"), t("Tipo"), t("Estado"), t("Acceso de cliente"), ''], rows.map(row => `<tr><td><div class="cell-title"><span class="product-placeholder" aria-hidden="true">${esc(row.name?.slice(0, 1))}</span><div><strong>${esc(row.name)}</strong><small>${esc(row.company)}</small></div></div></td><td>${esc(row.email)}</td><td>${badge(row.customer_type)}</td><td>${badge(row.status)}</td><td>${row.account_user ? t("Cuenta vinculada") : t("Sin cuenta")}</td><td><button class="text-button" data-edit="${row.id}">${t("Editar")}</button></td></tr>`));
   else contents = table([t("Pedido"), t("Fecha"), 'Subtotal', t("Estado"), t("Pago"), 'GlobalBake', ''], rows.map(row => `<tr><td>${esc(row.number)}</td><td>${date(row.date_created)}</td><td>${money(row.subtotal_cents)}</td><td>${badge(row.status)}</td><td>${badge(row.payment_status)}</td><td>${badge(row.erp_status)}</td><td><button class="text-button" data-edit="${row.id}">${t("Abrir")}</button></td></tr>`));
   const filters = products ? select('category', t("Filtrar por categoría"), [['', t("Todas las categorías")], ...categoryOptions], category) : '';
   const reset = products && (search || category) ? `<button class="text-button" type="button" id="clear-catalog-filters">${t("Limpiar filtros")}</button>` : '';
@@ -210,7 +211,29 @@ async function editForm(name, row) {
     `<label class="field-full">${t("Descripción en español")}<textarea name="description_es" maxlength="8000">${esc(row.description_es)}</textarea></label><label class="field-full">${t("Descripción en inglés")}<textarea name="description_en" maxlength="8000">${esc(row.description_en)}</textarea></label>` +
     `<div class="field-full">${input('image_url', t("Fotografía · URL HTTPS"), row.image_url, 'type="url" maxlength="2000"')}<p class="help">${t("Usa una fotografía del producto alojada en una URL HTTPS.")}</p><label class="check-label"><input name="image_illustrative" type="checkbox" ${row.image_illustrative ? 'checked' : ''}><span>${t("Imagen ilustrativa de la familia de producto")}</span></label></div><div class="field-full"><label class="check-label"><input name="enabled_b2c" type="checkbox" ${row.enabled_b2c ? 'checked' : ''}><span>${t("Mostrar en el catálogo para particulares")}</span></label><label class="check-label"><input name="enabled_b2b" type="checkbox" ${row.enabled_b2b ? 'checked' : ''}><span>${t("Mostrar en el catálogo para profesionales")}</span></label></div>`;
   else fields = input('name', t("Nombre"), row.name, 'required maxlength="2000"') + input('email', t("Correo electrónico"), row.email, 'type="email" required maxlength="254"') + input('company', t("Empresa"), row.company) + select('customer_type', t("Tipo de cliente"), ['personal', 'business'], row.customer_type || 'personal') + select('status', t("Estado de la cuenta"), ['pending', 'approved', 'archived'], row.status || 'pending') + input('globalbake_customer_id', t("Referencia cliente GlobalBake"), row.globalbake_customer_id) + `<label class="field-full">${t("Dirección de entrega")}<textarea name="delivery_address">${esc(row.delivery_address)}</textarea></label><label class="field-full">${t("Notas privadas")}<textarea name="notes" maxlength="8000">${esc(row.notes)}</textarea></label>`;
-  dialog(`${row.id ? t("Editar") : t("Nuevo")} ${product ? t("producto") : t("cliente")}`, `<form id="item-form"><div class="fields">${fields}</div><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="button" id="cancel-edit">${t("Cancelar")}</button><button type="submit" class="button primary">${t("Guardar cambios")}</button></div></form>`);
+  const account = !product && row.id && row.status !== 'archived' ? `<section class="customer-access">
+    <h3>${t("Acceso de cliente")}</h3>
+    <button type="button" class="button" id="issue-customer-access">${row.account_user ? t("Restablecer contraseña") : t("Crear acceso")}</button>
+    <div id="customer-credentials"></div>
+  </section>` : '';
+  dialog(`${row.id ? t("Editar") : t("Nuevo")} ${product ? t("producto") : t("cliente")}`, `<form id="item-form"><div class="fields">${fields}</div><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="button" id="cancel-edit">${t("Cancelar")}</button><button type="submit" class="button primary">${t("Guardar cambios")}</button></div></form>${account}`);
+  const issue = $('#issue-customer-access');
+  if (issue) issue.onclick = async () => {
+    const reset = Boolean(row.account_user);
+    if (reset && !confirm(t("¿Restablecer la contraseña de este cliente?"))) return;
+    issue.disabled = true;
+    try {
+      const credentials = await api(`/api/customers/${row.id}/account`, 'POST', { reset });
+      if (issue.isConnected && $('#editor').open) {
+        const locale = getLocale();
+        $('#customer-credentials').innerHTML = `<p>${t("Entrega estos datos al cliente por un canal privado. La contraseña se muestra una sola vez.")}</p>
+          <a class="text-button" target="_blank" rel="noopener" href="/account/${locale}/">${t("Abrir acceso de cliente")}</a>
+          <label>${t("Correo electrónico")}<input readonly value="${esc(credentials.email)}"></label>
+          <label>${t("Contraseña")}<input readonly value="${esc(credentials.password)}"></label>`;
+      }
+      await render();
+    } catch (error) { issue.disabled = false; toast(error.message); }
+  };
   $('#cancel-edit').onclick = () => $('#editor').close();
   $('#item-form').onsubmit = async event => {
     event.preventDefault(); const form = event.currentTarget, button = form.querySelector('[type=submit]'), values = Object.fromEntries(new FormData(form)); button.disabled = true;

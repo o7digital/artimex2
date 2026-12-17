@@ -13,7 +13,15 @@ Le Studio reprend le principe de Nathalie Studio : connexion privée, navigation
 
 Le compte initial utilise l’adresse `ADMIN_EMAIL` de Directus. Son mot de passe initial est conservé dans **Railway → environnement dev → service directus → Variables → ADMIN_PASSWORD**. Ne pas copier les mots de passe ou jetons dans Git, les captures ou les journaux. Après un changement de mot de passe dans Directus, cette variable initiale ne met pas à jour le compte existant.
 
-Seule l’adresse `STUDIO_ADMIN_EMAIL`, ou un rôle explicitement désigné par `STUDIO_EDITOR_ROLE_ID`, peut ouvrir le Studio. Aucun compte client de boutique n’a encore de connexion personnelle.
+Seule l’adresse `STUDIO_ADMIN_EMAIL`, ou un rôle explicitement désigné par `STUDIO_EDITOR_ROLE_ID`, peut ouvrir le Studio.
+
+## Comptes clients sur dev
+
+Dans **Customers**, enregistrer une fiche puis l’ouvrir et cliquer sur **Create sign-in**. Le Studio affiche le lien et le mot de passe initial. Le personnel transmet ces éléments au client par un canal privé. **Reset password** renouvelle cet accès depuis la même fiche. Le client peut consulter ses coordonnées, son adresse de livraison et ses commandes payées ou remboursées depuis **My account** dans la boutique anglaise ou **Mi cuenta** dans la boutique espagnole. Les brouillons internes ne figurent pas dans cet historique.
+
+Le rôle Directus client peut s’authentifier sans lire les collections privées. Le Studio utilise une identité technique en lecture seule, limite chaque requête à la fiche liée au compte et ne renvoie que les champs affichés. Le projet Railway dev n’a pas de transport e-mail configuré. La création et la récupération des accès passent par le personnel.
+
+`cms/provision-customer-accounts.mjs` ajoute la relation, les rôles et l’identité de lecture à Directus dev. Il utilise un fichier local privé indiqué par `ARTIMEX_CUSTOMER_TOKEN_FILE` qui contient un jeton hexadécimal de 32 octets. Configurer `STUDIO_CUSTOMER_ROLE_ID` avec l’identifiant affiché par le script et `STUDIO_CUSTOMER_READ_TOKEN` avec le contenu du fichier, dans les variables privées du service Studio Railway dev.
 
 ## Éditeur du site sur dev
 

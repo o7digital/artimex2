@@ -1,0 +1,17 @@
+.customer-page{background:#f3eee5;color:#28332c}
+.customer-header{background:#24352e;color:#f5eee0;display:flex;justify-content:space-between;align-items:center;padding:14px max(5vw,20px);gap:16px}
+.customer-header img{display:block;object-fit:contain}
+.customer-header nav{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px 22px;font-size:14px}
+.customer-header a{color:inherit}
+.customer-page main{width:min(100% - 36px,680px);margin:42px auto}
+.customer-page h1{font:clamp(44px,9vw,68px)/1.02 var(--serif);margin-bottom:24px}
+.customer-page h2{font:34px/1.15 var(--serif)}
+.account-card{padding:clamp(20px,5vw,32px);margin-bottom:16px;background:#fffdf8;border:1px solid #ddd5c6;border-radius:12px}
+.account-card p,.account-card form{margin-top:14px}
+.account-card form{max-width:420px}
+.account-card header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.account-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px 24px;margin-bottom:0}
+.account-card dt{font-weight:600}
+.account-card dd{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.account-card ul:empty,.customer-page .error:empty{display:none}
+.customer-page footer{width:min(100% - 36px,680px);margin:0 auto 36px}

@@ -1,5 +1,17 @@
 // Explicit interface copy only. Imported product names, source values and form inputs are never translated.
 export const english = {
+  "Acceso de cliente": "Customer sign-in",
+  "Cuenta vinculada": "Account linked",
+  "Sin cuenta": "No account",
+  "Crear acceso": "Create sign-in",
+  "Restablecer contraseña": "Reset password",
+  "¿Restablecer la contraseña de este cliente?": "Reset this customer’s password?",
+  "Entrega estos datos al cliente por un canal privado. La contraseña se muestra una sola vez.": "Share these details privately with the customer. The password is only displayed once.",
+  "Abrir acceso de cliente": "Open customer sign-in",
+  "Guarda el correo del cliente antes de crear su acceso.": "Save the customer’s email address before creating sign-in.",
+  "Esta ficha ya tiene un acceso de cliente.": "This customer record already has a sign-in.",
+  "Ya existe un usuario con este correo en Directus.": "This email address already belongs to a Directus user.",
+  "La ficha no está vinculada a una cuenta de cliente.": "This record is not linked to a customer account.",
   "ARTIMEX A GLOBALBAKE": "ARTIMEX TO GLOBALBAKE",
   "Abrir": "Open",
   "Abrir Directus": "Open Directus",

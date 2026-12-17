@@ -6,6 +6,8 @@ import { InputError, validateProduct, validateCustomer, readCsv, previewImport, 
 import { createErp } from './erp.mjs';
 import { hasConchaText, productCategories, publicProduct, publicProductFields } from './catalog-contract.mjs';
 import { createSiteContent } from './site-content.mjs';
+import { createCustomerAccounts } from './customer-accounts.mjs';
+import { customerPage } from './customer-page.mjs';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const collections = { products: 'commerce_products', customers: 'commerce_customers', orders: 'commerce_orders', imports: 'commerce_imports', sync: 'commerce_sync_jobs' };
@@ -14,6 +16,7 @@ export function createStudioServer(options = {}) {
     cms: process.env.DIRECTUS_URL, cmsPublic: process.env.PUBLIC_DIRECTUS_URL, secret: process.env.STUDIO_SESSION_SECRET,
     origin: process.env.STUDIO_ORIGIN, adminEmail: process.env.STUDIO_ADMIN_EMAIL,
     editorRole: process.env.STUDIO_EDITOR_ROLE_ID, readToken: process.env.STOREFRONT_READ_TOKEN,
+    customerRole: process.env.STUDIO_CUSTOMER_ROLE_ID, customerReadToken: process.env.STUDIO_CUSTOMER_READ_TOKEN,
     preview: process.env.STUDIO_PREVIEW_URL || 'https://artimex2-git-dev-olivier-steineur.vercel.app',
     secure: process.env.NODE_ENV === 'production', fetch, ...options,
   };
@@ -27,21 +30,23 @@ export function createStudioServer(options = {}) {
     const encrypted = Buffer.concat([cipher.update(JSON.stringify(data)), cipher.final()]);
     return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url');
   }
-  function session(req) {
+  function session(req, customer = false) {
     try {
-      const cookie = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith('artimex_studio='))?.slice(15);
+      const prefix = customer ? 'artimex_customer=' : 'artimex_studio=';
+      const cookie = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(prefix))?.slice(prefix.length);
       if (!cookie || cookie.length > 3800) return null;
       const bytes = Buffer.from(cookie, 'base64url');
       const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
       decipher.setAuthTag(bytes.subarray(12, 28));
       const value = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString());
-      return value.until > Date.now() ? value : null;
+      return value.until > Date.now() && Boolean(value.customer) === customer ? value : null;
     } catch { return null; }
   }
-  function cookie(res, value) {
-    const encoded = value ? seal(value) : '';
+  function cookie(res, value, customer = false) {
+    const encoded = value ? seal(customer ? { ...value, customer: true } : value) : '';
     if (encoded.length > 3800) throw new InputError('No se pudo guardar la sesión.', 500);
-    res.setHeader('Set-Cookie', `artimex_studio=${encoded}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${value ? 7 * 86400 : 0}${config.secure ? '; Secure' : ''}`);
+    const age = value ? (customer ? 1 : 7) * 86400 : 0;
+    res.setHeader('Set-Cookie', `artimex_${customer ? 'customer' : 'studio'}=${encoded}; Path=${customer ? '/account' : '/'}; HttpOnly; SameSite=Strict; Max-Age=${age}${config.secure ? '; Secure' : ''}`);
   }
   async function api(path, token, method = 'GET', data) {
     const response = await config.fetch(config.cms.replace(/\/$/, '') + path, {
@@ -57,10 +62,11 @@ export function createStudioServer(options = {}) {
   }
   const erp = createErp({ api });
   const editorial = createSiteContent(api);
+  const accounts = createCustomerAccounts({ api, reader: config.customerReadToken, role: config.customerRole });
   const previewOrigin = new URL(config.preview).origin;
   const owner = profile => profile?.email?.toLowerCase() === config.adminEmail.toLowerCase() || (config.editorRole && (profile?.role?.id || profile?.role) === config.editorRole);
-  async function authenticate(req, res) {
-    const s = session(req);
+  async function refreshSession(req, res, customer = false) {
+    const s = session(req, customer);
     if (!s) throw new InputError('Inicia sesión para continuar.', 401);
     if (s.accessUntil < Date.now() + 15000) {
       const refreshKey = checksum(s.refresh);
@@ -72,8 +78,12 @@ export function createStudioServer(options = {}) {
       }
       const auth = await entry.promise;
       s.access = auth.access_token; s.refresh = auth.refresh_token; s.accessUntil = Date.now() + auth.expires;
-      cookie(res, s);
+      cookie(res, s, customer);
     }
+    return s;
+  }
+  async function authenticate(req, res) {
+    const s = await refreshSession(req, res);
     const { data: profile } = await api('/users/me?fields=id,email,first_name,last_name,role.id', s.access);
     if (!owner(profile)) throw new InputError('Esta cuenta no tiene acceso al Studio Artimex.', 403);
     s.profile = profile;
@@ -117,11 +127,32 @@ export function createStudioServer(options = {}) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; font-src 'self'; connect-src 'self'; frame-src ${previewOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
+    let customerRequest = false;
     try {
       const url = new URL(req.url, config.origin), path = url.pathname;
+      customerRequest = path.startsWith('/account/');
       const editorialLocale = /^\/(?:api\/)?site-content\/(en|es)$/.exec(path)?.[1];
       if (!['GET', 'HEAD', 'POST', 'PATCH'].includes(req.method)) { res.setHeader('Allow', 'GET, HEAD, POST, PATCH'); throw new InputError('Método no permitido.', 405); }
       if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== config.origin) throw new InputError('Origen no permitido.', 403);
+      const customerLanguage = /^\/account\/(en|es)\/?$/.exec(path)?.[1];
+      if (customerLanguage && ['GET', 'HEAD'].includes(req.method)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(req.method === 'HEAD' ? undefined : customerPage(customerLanguage, previewOrigin));
+      }
+      if (path === '/account/api/login' && req.method === 'POST') {
+        const ip = req.headers['x-railway-client-ip'] || req.socket.remoteAddress;
+        cookie(res, await accounts.signIn(await body(req), ip), true);
+        return send(res, { ok: true });
+      }
+      if (path === '/account/api/logout' && req.method === 'POST') {
+        await accounts.revoke(session(req, true)?.refresh);
+        cookie(res, null, true);
+        return send(res, { ok: true });
+      }
+      if (path === '/account/api/profile' && req.method === 'GET') {
+        const s = await refreshSession(req, res, true);
+        return send(res, await accounts.details(s.access));
+      }
       if (path === '/health' && req.method === 'GET') {
         const response = await config.fetch(`${config.cms.replace(/\/$/, '')}/server/ping`, { signal: AbortSignal.timeout(5000) });
         return send(res, { status: response.ok ? 'ok' : 'unavailable', environment: 'dev' }, response.ok ? 200 : 503);
@@ -161,6 +192,13 @@ export function createStudioServer(options = {}) {
       }
       if (path.startsWith('/api/')) {
         const s = await authenticate(req, res), token = s.access;
+        const access = /^\/api\/customers\/([a-f\d-]+)\/account$/i.exec(path)?.[1];
+        if (access && req.method === 'POST') {
+          const input = await body(req);
+          if (typeof input?.reset !== 'boolean') throw new InputError('Selecciona la acción de acceso.');
+          const customer = await getItem('customers', access, token);
+          return send(res, await accounts.issue(customer, token, input.reset));
+        }
         if (editorialLocale && req.method === 'GET') return send(res, await editorial.edit(editorialLocale, token));
         if (editorialLocale && req.method === 'PATCH') return send(res, await editorial.edit(editorialLocale, token, await body(req)));
         if (path.startsWith('/api/erp/')) return send(res, await erp.handle(path, req.method, url, token, ['POST', 'PATCH'].includes(req.method) ? await body(req) : undefined));
@@ -242,6 +280,11 @@ export function createStudioServer(options = {}) {
               const combined = { ...current, ...validated };
               if (name === 'products' && !combined.name_es && !combined.name_en) throw new InputError('Conserva al menos un nombre de producto.');
               if (name === 'customers' && !(combined.name && combined.email)) throw new InputError('Nombre y correo son obligatorios.');
+              if (name === 'customers' && current.account_user && current.email?.toLowerCase() !== combined.email.toLowerCase()) {
+                const { data: linked } = await api(`/users/${current.account_user}?fields=role`, token);
+                if (linked.role !== config.customerRole) throw new InputError('La ficha no está vinculada a una cuenta de cliente.', 409);
+                validated.account_user = { id: current.account_user, email: combined.email.toLowerCase() };
+              }
               if (name === 'products' && hasConchaText(combined)) validated.category = 'conchas';
             } else if (validated.status === 'published') throw new InputError('Guarda primero el producto como borrador.');
             return send(res, (await api(`/items/${collection}${id ? `/${id}` : ''}`, token, id ? 'PATCH' : 'POST', id ? validated : { id: randomUUID(), ...validated })).data, id ? 200 : 201);
@@ -257,13 +300,13 @@ export function createStudioServer(options = {}) {
         throw new InputError('Ruta no encontrada.', 404);
       }
       if (!['GET', 'HEAD'].includes(req.method)) throw new InputError('Ruta no encontrada.', 404);
-      const files = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/erp.js': ['erp.js', 'text/javascript'], '/site-editor.js': ['site-editor.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'], '/logo.png': ['logo.png', 'image/png'], '/bakery.webp': ['bakery.webp', 'image/webp'], '/sans.woff2': ['sans.woff2', 'font/woff2'], '/serif.woff2': ['serif.woff2', 'font/woff2'] };
+      const files = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/erp.js': ['erp.js', 'text/javascript'], '/site-editor.js': ['site-editor.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/account/ui.js': ['customer-account.js', 'text/javascript'], '/account/style.css': ['customer-account.css', 'text/css'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'], '/logo.png': ['logo.png', 'image/png'], '/bakery.webp': ['bakery.webp', 'image/webp'], '/sans.woff2': ['sans.woff2', 'font/woff2'], '/serif.woff2': ['serif.woff2', 'font/woff2'] };
       if (!files[path]) throw new InputError('Ruta no encontrada.', 404);
       const [file, type] = files[path];
       const bytes = await readFile(new URL(`./public/${file}`, import.meta.url));
       res.writeHead(200, { 'Content-Type': `${type}${type.startsWith('text/') ? '; charset=utf-8' : ''}` }); res.end(req.method === 'HEAD' ? undefined : bytes);
     } catch (error) {
-      if (error.status === 401) cookie(res, null);
+      if (error.status === 401) cookie(res, null, customerRequest);
       send(res, { error: error instanceof InputError ? error.message : 'El servicio no está disponible. Inténtalo de nuevo.' }, error.status || 503);
     }
   });

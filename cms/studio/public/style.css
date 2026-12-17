@@ -50,3 +50,8 @@
   .catalog-list .search-form input[type=search]{max-width:none}
   .catalog-list th,.catalog-list td{padding:8px 10px}
 }
+
+.customer-access{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:8px}
+.customer-access h3{font:26px var(--serif);margin-bottom:10px}
+#customer-credentials:not(:empty){margin-top:14px}
+#customer-credentials label{margin-top:8px}

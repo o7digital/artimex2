@@ -17,6 +17,9 @@ const { locale } = Astro.props;
 const t = shopCopy[locale];
 const other = locale === 'en' ? 'es' : 'en';
 const catalog = await loadPublicCatalog(locale);
+const account = process.env.VERCEL_ENV !== 'production'
+  ? new URL(`/account/${locale}/`, import.meta.env.PUBLIC_STUDIO_URL || 'https://studio-dev-037f6348.up.railway.app').href
+  : undefined;
 ---
 <!doctype html>
 <html lang={locale}>
@@ -31,7 +34,7 @@ const catalog = await loadPublicCatalog(locale);
   </head>
   <body class="shop-page">
     <a class="skip-link" href="#shop-main">{copy[locale].skip}</a>
-    <header class="shop-header section-wrap"><a href={`/${locale}/`} aria-label="Artimex Bakery"><Logo eager /></a><nav aria-label={locale === 'es' ? 'Navegación de la tienda' : 'Shop navigation'}><a href={`/${locale}/#order`}>← {t.home}</a><a class="shop-language" href={shopPaths[other]} hreflang={other} lang={other} data-shop-language>{other.toUpperCase()}</a></nav></header>
+    <header class="shop-header section-wrap"><a href={`/${locale}/`} aria-label="Artimex Bakery"><Logo eager /></a><nav aria-label={locale === 'es' ? 'Navegación de la tienda' : 'Shop navigation'}><a href={`/${locale}/#order`}>← {t.home}</a>{account && <a href={account}>{locale === 'es' ? 'Mi cuenta' : 'My account'}</a>}<a class="shop-language" href={shopPaths[other]} hreflang={other} lang={other} data-shop-language>{other.toUpperCase()}</a></nav></header>
     <main class="shop-main section-wrap" id="shop-main"><Shop locale={locale} initialProducts={catalog} client:load /><noscript><p>{locale === 'es' ? 'Activa JavaScript para explorar el carrito de demostración. No se procesan pedidos en esta vista previa.' : 'Enable JavaScript to explore the demo shopping bag. No orders are processed in this preview.'}</p></noscript></main>
     <footer class="shop-footer section-wrap"><span>© {new Date().getFullYear()} Artimex Bakery · {t.preview}</span><nav><a href={privacyPaths[locale]}>{locale === 'es' ? 'Privacidad' : 'Privacy'}</a><a href={`mailto:${brand.email}`}>{brand.email}</a></nav></footer>
   </body>
