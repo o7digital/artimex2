@@ -1,4 +1,5 @@
 // Editorial selection for the development storefront, independent of private recipes.
+import { hasConchaText } from './studio/catalog-contract.mjs';
 const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export function catalogCandidate(item, scope = 'bakery') {
   if (!item.is_report_item) return null;
@@ -20,5 +21,6 @@ export function catalogCandidate(item, scope = 'bakery') {
   else if (/^bolillo malta\b|^frances baked telera\b/.test(name)) { category = 'savory'; photo('/images/product-bolillos.webp'); }
   else if (scope === 'all-food' && /^(tamal |guisado |salsa |marinado |adobo |pasta chile |champurrado |frijol |jamaica |cafe olla |dressing empanadas |te canela |maiz pozolero |menudo |artimex masa salada|pork head cheese sliced |panela cheese (sliced|for chilaquiles))/.test(name)) category = 'savory';
   else return null;
+  if (hasConchaText({ name_es: name })) category = 'conchas';
   return { item, category, image_url: `https://www.artimexbakery.com${image}`, image_illustrative: illustrative };
 }

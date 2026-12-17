@@ -4,3 +4,9 @@ export function publicProduct(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return Object.fromEntries(publicProductFields.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
 }
+export const productCategories = ['conchas', 'pastries', 'savory', 'other'];
+
+export function hasConchaText(product) {
+  return [product.name_es, product.name_en, product.description_es, product.description_en]
+    .some(value => /\bconch(?:as?|itas?)\b/i.test(value || ''));
+}

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'csv-parse/sync';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { hasConchaText, productCategories } from './catalog-contract.mjs';
 
 export class InputError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -28,7 +29,8 @@ export function validateProduct(input, creating = false) {
     } else row[key] = text(value ?? '', key.startsWith('description_') ? 8000 : 2000);
   }
   if (row.status !== undefined && !['draft', 'published', 'archived'].includes(row.status)) throw new InputError('Estado de producto inválido.');
-  if (row.category !== undefined && !['conchas', 'pastries', 'savory', 'other'].includes(row.category)) throw new InputError('Categoría inválida.');
+  if (row.category !== undefined && !productCategories.includes(row.category)) throw new InputError('Categoría inválida.');
+  if (hasConchaText(row)) row.category = 'conchas';
   if (row.globalbake_sku === '') row.globalbake_sku = null;
   if (row.image_url) {
     let url;

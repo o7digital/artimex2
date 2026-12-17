@@ -13,6 +13,8 @@ test('CSV keeps SKU leading zeros, quoted newlines, accents and monetary precisi
   assert.equal(preview.rows[1].product.price_cents, 10);
   assert.equal(preview.rows[1].product.stock_quantity, 0);
   assert.equal(preview.rows[0].product.name_es, 'Concha\nchocolaté');
+  assert.equal(preview.rows[0].product.category, 'conchas');
+  assert.equal(preview.rows[1].product.category, undefined);
 });
 test('import rejects duplicate SKUs, duplicate headers, ambiguous numbers and unconfirmed prices', () => {
   assert.throws(() => readCsv('SKU,SKU\n1,2'));
@@ -23,10 +25,16 @@ test('import rejects duplicate SKUs, duplicate headers, ambiguous numbers and un
   assert.throws(() => readCsv('A,B\n1,2,3'));
 });
 test('unmapped and blank imported fields are absent, preserving existing editorial data', () => {
-  const result = previewImport('SKU,Name,Price\n00001,Concha,', { globalbake_sku: 'SKU', name_es: 'Name', price_cents: 'Price' }, { priceUnit: 'usd' });
-  assert.deepEqual(result.rows[0].product, { globalbake_sku: '00001', name_es: 'Concha' });
+  const result = previewImport('SKU,Name,Price\n00001,Telera,', { globalbake_sku: 'SKU', name_es: 'Name', price_cents: 'Price' }, { priceUnit: 'usd' });
+  assert.deepEqual(result.rows[0].product, { globalbake_sku: '00001', name_es: 'Telera' });
   assert.equal(stableId('sku:00001'), stableId('sku:00001'));
   assert.notEqual(stableId('sku:00001'), stableId('sku:1'));
+});
+test('Conchas and conchitas in either language identify the Conchas category', () => {
+  assert.equal(validateProduct({ description_en: 'Chocolate CONCHA.', category: 'pastries' }).category, 'conchas');
+  assert.equal(validateProduct({ description_es: 'Caja de conchitas de vainilla' }).category, 'conchas');
+  assert.equal(validateProduct({ name_en: 'Mini Conchas', category: 'other' }).category, 'conchas');
+  assert.equal(validateProduct({ name_es: 'Pan con chabacano', category: 'pastries' }).category, 'pastries');
 });
 test('product and customer input is allowlisted and cannot write privileged fields', () => {
   assert.throws(() => validateProduct({ name_es: 'Concha', source: 'globalbake' }, true));

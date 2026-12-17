@@ -29,6 +29,15 @@ test('private Studio isolates tokens, rejects cross-origin writes and authentica
   assert(!JSON.stringify(await response.json()).includes('private-'));
   response = await fetch(base + '/api/me', { headers: { Cookie: cookie } }); assert.equal(response.status, 200);
   response = await fetch(base + '/api/products', { headers: { Cookie: cookie } }); assert.equal(response.status, 200);
+  response = await fetch(base + '/api/products?category=conchas&page=2&search=chocolate&limit=100', { headers: { Cookie: cookie } });
+  assert.equal(response.status, 200);
+  const catalogQuery = new URL(calls.at(-1).url).searchParams;
+  assert.equal(catalogQuery.get('filter[category][_eq]'), 'conchas');
+  assert.equal(catalogQuery.get('search'), 'chocolate');
+  assert.equal(catalogQuery.get('page'), '2');
+  assert.equal(catalogQuery.get('limit'), '100');
+  response = await fetch(base + '/api/products?category=unknown', { headers: { Cookie: cookie } });
+  assert.equal(response.status, 400);
   response = await fetch(base + '/api/erp/items', { headers: { Cookie: cookie } }); assert.equal(response.status, 200);
   response = await fetch(base + '/api/erp/items/00000000-0000-4000-a000-000000000001', { method: 'PATCH', headers: { Cookie: cookie, Origin: 'http://studio.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'overwrite source', recipe: 'private' }) }); assert.equal(response.status, 400);
   response = await fetch(base + '/api/products', { method: 'POST', headers: { Cookie: cookie, Origin: 'http://studio.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ name_es: 'X', source: 'malicious' }) }); assert.equal(response.status, 400);

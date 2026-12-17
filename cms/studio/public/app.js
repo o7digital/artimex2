@@ -19,7 +19,7 @@ const paths = {
 };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.overview}</svg>`;
 const nav = [['overview', t("Resumen")], ['website', getLocale() === 'es' ? 'Editor del sitio' : 'Website editor'], ['items', t("Referencial ERP")], ['recipes', t("Formulaciones")], ['workbook', t("Importar formulaciones")], ['products', t("Catálogo de la tienda")], ['customers', t("Clientes")], ['orders', t("Pedidos")], ['imports', t("Importar catálogo CSV")], ['sync', t("Intercambios XML")], ['settings', t("Acceso y entorno")]];
-const state = { user: null, import: null, jobTimer: null, renderId: 0 };
+const state = { user: null, import: null, jobTimer: null, renderId: 0, productFilterFocus: false };
 let toastTimer, unmountSiteEditor;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6000); }
 function showLogin() { unmountSiteEditor?.(); state.user = null; state.import = null; state.renderId++; $('#studio-view').hidden = true; $('#login-view').hidden = false; $('#editor').close(); $('#editor-body').replaceChildren(); $('#page').replaceChildren(); clearTimeout(state.jobTimer); }
@@ -74,7 +74,7 @@ async function render() {
       unmountSiteEditor = mountSiteEditor($('#site-editor'), { api, locale, preview: state.user.preview });
     }
     else if (['items', 'recipes', 'workbook'].includes(selected[0])) await erpViews.render(selected[0], id);
-    else if (['products', 'customers', 'orders'].includes(selected[0])) await list(selected[0], 1, '', id);
+    else if (['products', 'customers', 'orders'].includes(selected[0])) await list(selected[0], selected[0] === 'products' ? readProductFilters() : {}, id);
     else if (selected[0] === 'imports') await imports(id);
     else if (selected[0] === 'sync') await sync(id);
     else settings();
@@ -94,21 +94,107 @@ const listMeta = {
   customers: [t("ADMINISTRACIÓN DE CLIENTES"), t("Registros de clientes"), t("Consulta los datos de clientes particulares y profesionales, su aprobación y su referencia GlobalBake."), t("Nuevo cliente")],
   orders: [t("ADMINISTRACIÓN DE PEDIDOS"), t("Borradores de pedido"), t("Crea y revisa borradores internos de pedido."), t("Nuevo borrador")],
 };
-async function list(name, page = 1, search = '', id = state.renderId) {
-  const result = await api(`/api/${name}?page=${page}&search=${encodeURIComponent(search)}`); if (id !== state.renderId) return;
+const categoryLabels = { conchas: 'Conchas', pastries: t("Pan dulce"), savory: t("Pan salado"), other: t("Otros") };
+const categoryOptions = Object.entries(categoryLabels);
+const catalogPageSize = 100;
+
+function readProductFilters() {
+  const params = new URLSearchParams(location.hash.split('?')[1]);
+  const category = params.get('category');
+  return {
+    page: Math.max(1, Math.min(10000, parseInt(params.get('page'), 10) || 1)),
+    search: (params.get('search') || '').slice(0, 120),
+    category: Object.hasOwn(categoryLabels, category) ? category : '',
+  };
+}
+
+function changeProductFilters({ page, search, category }, focusCategory = false) {
+  const params = new URLSearchParams();
+  if (search) params.set('search', search);
+  if (category) params.set('category', category);
+  if (page > 1) params.set('page', String(page));
+  const hash = params.size ? `#products?${params}` : '#products';
+  if (location.hash !== hash) {
+    state.productFilterFocus = focusCategory;
+    location.hash = hash;
+  }
+}
+
+function productRows(rows) {
+  const locale = getLocale();
+  return table([t("Producto"), t("Categoría"), 'SKU GlobalBake', t("Precio USD / pieza"), 'Stock', t("Estado"), ''],
+    rows.map(row => {
+      const name = row[`name_${locale}`] || row.name_es || row.name_en;
+      const alternate = row[`name_${locale === 'en' ? 'es' : 'en'}`];
+      const description = row[`description_${locale}`]?.trim();
+      const details = [...new Set([alternate, description])].filter(value => value && value !== name);
+      const category = Object.hasOwn(categoryLabels, row.category) ? categoryLabels[row.category] : t("Sin categoría");
+      const image = row.image_url
+        ? `<img class="product-photo" src="${esc(row.image_url)}" alt="" loading="lazy">`
+        : '<span class="product-placeholder" aria-hidden="true">A</span>';
+      return `<tr>
+        <td><div class="cell-title">${image}<div><strong>${esc(name)}</strong>${details.map(value => `<small>${esc(value)}</small>`).join('')}</div></div></td>
+        <td><span class="catalog-category">${esc(category)}</span></td>
+        <td>${esc(row.globalbake_sku || t("Por confirmar"))}</td><td>${money(row.price_cents)}</td>
+        <td>${row.stock_quantity ?? t("Por confirmar")}</td><td>${badge(row.status)}</td>
+        <td><button class="text-button" data-edit="${esc(row.id)}">${t("Editar")}</button></td>
+      </tr>`;
+    }));
+}
+
+async function list(name, { page = 1, search = '', category = '' } = {}, id = state.renderId) {
+  const products = name === 'products';
+  const pageSize = products ? catalogPageSize : 25;
+  const params = new URLSearchParams({ page: String(page), search });
+  if (products) params.set('limit', String(pageSize));
+  if (category) params.set('category', category);
+  const result = await api(`/api/${name}?${params}`); if (id !== state.renderId) return;
   const [kicker, title, description, action] = listMeta[name];
   const rows = result.data, total = result.meta?.filter_count ?? rows.length;
+  if (products && page > 1 && !rows.length) {
+    changeProductFilters({ page: Math.max(1, Math.ceil(total / pageSize)), search, category });
+    return;
+  }
   let contents;
-  if (!rows.length) contents = empty(search ? t("Sin resultados.") : t("No hay registros"), search ? t("Prueba con otro nombre o referencia.") : name === 'products' ? t("Importa un CSV GlobalBake o crea una ficha de producto.") : name === 'customers' ? t("Registra los datos de los clientes y revisa su estado de aprobación.") : t("Crea un borrador con un cliente aprobado y precios confirmados."));
-  else if (name === 'products') contents = table([t("Producto"), 'SKU GlobalBake', t("Precio USD / pieza"), 'Stock', t("Estado"), ''], rows.map(row => `<tr><td><div class="cell-title">${row.image_url ? `<img class="product-photo" src="${esc(row.image_url)}" alt="" loading="lazy">` : '<span class="product-placeholder" aria-hidden="true">A</span>'}<div><strong>${esc(row.name_es || row.name_en)}</strong><small>${esc(row.name_en || t("Traducción por completar"))}</small></div></div></td><td>${esc(row.globalbake_sku || t("Por confirmar"))}</td><td>${money(row.price_cents)}</td><td>${row.stock_quantity ?? t("Por confirmar")}</td><td>${badge(row.status)}</td><td><button class="text-button" data-edit="${row.id}">${t("Editar")}</button></td></tr>`));
+  if (!rows.length) contents = empty(search || category ? t("Sin resultados.") : t("No hay registros"),
+    category ? t("Prueba con otra categoría o cambia la búsqueda.") : search ? t("Prueba con otro nombre o referencia.")
+      : products ? t("Importa un CSV GlobalBake o crea una ficha de producto.")
+        : name === 'customers' ? t("Registra los datos de los clientes y revisa su estado de aprobación.") : t("Crea un borrador con un cliente aprobado y precios confirmados."));
+  else if (products) contents = productRows(rows);
   else if (name === 'customers') contents = table([t("Cliente"), t("Correo"), t("Tipo"), t("Estado"), ''], rows.map(row => `<tr><td><div class="cell-title"><span class="product-placeholder" aria-hidden="true">${esc(row.name?.slice(0, 1))}</span><div><strong>${esc(row.name)}</strong><small>${esc(row.company)}</small></div></div></td><td>${esc(row.email)}</td><td>${badge(row.customer_type)}</td><td>${badge(row.status)}</td><td><button class="text-button" data-edit="${row.id}">${t("Editar")}</button></td></tr>`));
   else contents = table([t("Pedido"), t("Fecha"), 'Subtotal', t("Estado"), t("Pago"), 'GlobalBake', ''], rows.map(row => `<tr><td>${esc(row.number)}</td><td>${date(row.date_created)}</td><td>${money(row.subtotal_cents)}</td><td>${badge(row.status)}</td><td>${badge(row.payment_status)}</td><td>${badge(row.erp_status)}</td><td><button class="text-button" data-edit="${row.id}">${t("Abrir")}</button></td></tr>`));
+  const filters = products ? select('category', t("Filtrar por categoría"), [['', t("Todas las categorías")], ...categoryOptions], category) : '';
+  const reset = products && (search || category) ? `<button class="text-button" type="button" id="clear-catalog-filters">${t("Limpiar filtros")}</button>` : '';
+  const pageText = products ? `${t("Página")} ${page} / ${Math.max(1, Math.ceil(total / pageSize))}` : `${t("Página")} ${page} · ${total} ${t("registros")}`;
   $('#page').innerHTML = header(kicker, title, description, `<button class="button gold" id="create-item">${action}</button>`) +
     (name === 'orders' ? notice(`<p>${t("Los borradores no reservan stock, no cobran y no se envían al ERP. Los precios negociados B2B, impuestos y entrega están pendientes de configuración.")}</p>`) : '') +
-    `<section class="panel"><div class="toolbar"><form id="search-form" class="search-form"><label class="field-full" hidden for="list-search">${t("Buscar")}</label><input id="list-search" name="search" type="search" value="${esc(search)}" placeholder="${t("Buscar por nombre o referencia")}" aria-label="${t("Buscar por nombre o referencia")}"><button class="button" type="submit">${t("Buscar")}</button></form><span class="help">${total} ${name === 'products' ? t("productos") : name === 'customers' ? t("clientes") : t("pedidos")}</span></div>${contents}<div class="pagination"><span>${t("Página")} ${page} · ${total} ${t("registros")}</span><div><button class="button" id="previous-page" ${page === 1 ? 'disabled' : ''}>${t("Anterior")}</button><button class="button" id="next-page" ${page * 25 >= total ? 'disabled' : ''}>${t("Siguiente")}</button></div></div></section>`;
-  $('#search-form').onsubmit = event => { event.preventDefault(); list(name, 1, new FormData(event.currentTarget).get('search')).catch(error => toast(error.message)); };
-  $('#previous-page').onclick = () => list(name, page - 1, search).catch(error => toast(error.message));
-  $('#next-page').onclick = () => list(name, page + 1, search).catch(error => toast(error.message));
+    `<section class="panel${products ? ' catalog-list' : ''}">
+      <div class="toolbar"><form id="search-form" class="search-form">
+        ${filters}<label hidden for="list-search">${t("Buscar")}</label>
+        <input id="list-search" name="search" type="search" value="${esc(search)}" maxlength="120" placeholder="${t("Buscar por nombre o referencia")}" aria-label="${t("Buscar por nombre o referencia")}">
+        <button class="button" type="submit">${t("Buscar")}</button>${reset}
+      </form><span class="help" role="status">${total} ${products ? t("productos") : name === 'customers' ? t("clientes") : t("pedidos")}</span></div>
+      ${contents}<div class="pagination"><span>${pageText}</span><div>
+        <button class="button" id="previous-page" ${page === 1 ? 'disabled' : ''}>${t("Anterior")}</button>
+        <button class="button" id="next-page" ${page * pageSize >= total ? 'disabled' : ''}>${t("Siguiente")}</button>
+      </div></div></section>`;
+  const navigate = filters => {
+    if (products) changeProductFilters(filters);
+    else list(name, filters).catch(error => toast(error.message));
+  };
+  const form = $('#search-form');
+  const enteredFilters = () => ({ page: 1, search: form.elements.search.value.trim(), category: form.elements.category?.value || '' });
+  form.onsubmit = event => { event.preventDefault(); navigate(enteredFilters()); };
+  if (products) {
+    form.elements.category.onchange = () => changeProductFilters(enteredFilters(), true);
+    if (state.productFilterFocus) {
+      form.elements.category.focus({ preventScroll: true });
+      state.productFilterFocus = false;
+    }
+    $('#clear-catalog-filters')?.addEventListener('click', () => changeProductFilters({ page: 1 }));
+  }
+  $('#previous-page').onclick = () => navigate({ page: page - 1, search, category });
+  $('#next-page').onclick = () => navigate({ page: page + 1, search, category });
   $('#create-item').onclick = () => (name === 'orders' ? orderForm() : editForm(name, {})).catch(error => toast(error.message));
   document.querySelectorAll('[data-edit]').forEach(button => { button.onclick = async () => { try { const result = await api(`/api/${name}/${button.dataset.edit}`); if (name === 'orders') orderDetail(result.data); else await editForm(name, result.data); } catch (error) { toast(error.message); } }; });
 }
@@ -120,7 +206,7 @@ async function editForm(name, row) {
   if (product) fields = input('name_es', t("Nombre en español"), row.name_es, 'maxlength="2000"') + input('name_en', t("Nombre en inglés"), row.name_en, 'maxlength="2000"') +
     input('globalbake_sku', 'SKU GlobalBake', row.globalbake_sku, 'maxlength="120"') + select('status', t("Estado"), row.id ? ['draft', 'published', 'archived'] : ['draft'], row.status || 'draft') +
     input('price', t("Precio B2C por pieza · USD"), row.price_cents === null || row.price_cents === undefined ? '' : (row.price_cents / 100).toFixed(2), 'type="number" min="0" max="1000000" step="0.01"') + input('stock_quantity', t("Stock en piezas"), row.stock_quantity, 'type="number" min="0" max="100000000" step="1"') +
-    input('units_per_case', t("Piezas por caja"), row.units_per_case, 'type="number" min="1" max="100000000" step="1"') + select('category', t("Familia"), [['conchas', 'Conchas'], ['pastries', t("Pan dulce")], ['savory', t("Pan salado")], ['other', t("Otros")]], row.category || 'other') +
+    input('units_per_case', t("Piezas por caja"), row.units_per_case, 'type="number" min="1" max="100000000" step="1"') + select('category', t("Categoría"), categoryOptions, row.category || 'other') +
     `<label class="field-full">${t("Descripción en español")}<textarea name="description_es" maxlength="8000">${esc(row.description_es)}</textarea></label><label class="field-full">${t("Descripción en inglés")}<textarea name="description_en" maxlength="8000">${esc(row.description_en)}</textarea></label>` +
     `<div class="field-full">${input('image_url', t("Fotografía · URL HTTPS"), row.image_url, 'type="url" maxlength="2000"')}<p class="help">${t("Usa una fotografía del producto alojada en una URL HTTPS.")}</p><label class="check-label"><input name="image_illustrative" type="checkbox" ${row.image_illustrative ? 'checked' : ''}><span>${t("Imagen ilustrativa de la familia de producto")}</span></label></div><div class="field-full"><label class="check-label"><input name="enabled_b2c" type="checkbox" ${row.enabled_b2c ? 'checked' : ''}><span>${t("Mostrar en el catálogo para particulares")}</span></label><label class="check-label"><input name="enabled_b2b" type="checkbox" ${row.enabled_b2b ? 'checked' : ''}><span>${t("Mostrar en el catálogo para profesionales")}</span></label></div>`;
   else fields = input('name', t("Nombre"), row.name, 'required maxlength="2000"') + input('email', t("Correo electrónico"), row.email, 'type="email" required maxlength="254"') + input('company', t("Empresa"), row.company) + select('customer_type', t("Tipo de cliente"), ['personal', 'business'], row.customer_type || 'personal') + select('status', t("Estado de la cuenta"), ['pending', 'approved', 'archived'], row.status || 'pending') + input('globalbake_customer_id', t("Referencia cliente GlobalBake"), row.globalbake_customer_id) + `<label class="field-full">${t("Dirección de entrega")}<textarea name="delivery_address">${esc(row.delivery_address)}</textarea></label><label class="field-full">${t("Notas privadas")}<textarea name="notes" maxlength="8000">${esc(row.notes)}</textarea></label>`;

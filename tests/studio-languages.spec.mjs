@@ -16,7 +16,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await new Promise(resolve => server.close(resolve)); });
 async function mockApi(page, signedIn = true) {
-  const state = { signedIn, writes: [], rejectLogin: false, rejectProduct: false };
+  const state = { signedIn, writes: [], rejectLogin: false, rejectProduct: false, products: [product] };
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     let data = {}, status = 200;
@@ -26,7 +26,15 @@ async function mockApi(page, signedIn = true) {
     else if (path === '/api/erp/overview') data = { ...summary, unclassified: 47, missing_skus: 529, conflicts: 2, self_references: 110, top_components: [{ item: itemId, name: item.name, count: 2 }], imports: [source] };
     else if (path === '/api/products' || path === `/api/products/${itemId}`) {
       if (request.method() === 'PATCH') { state.writes.push(request.postDataJSON()); status = state.rejectProduct ? 400 : 200; data = state.rejectProduct ? { error: 'Confirma el nombre antes de publicar.' } : product; }
-      else data = { data: path.endsWith(itemId) ? product : [product], meta: { filter_count: 1 } };
+      else if (path.endsWith(itemId)) data = { data: product };
+      else {
+        const { searchParams } = new URL(request.url());
+        const category = searchParams.get('category');
+        const term = searchParams.get('search')?.toLowerCase();
+        const rows = state.products.filter(row => (!category || row.category === category)
+          && (!term || [row.name_es, row.name_en, row.globalbake_sku].some(value => value?.toLowerCase().includes(term))));
+        data = { data: rows, meta: { filter_count: rows.length } };
+      }
     }
     else if (path === '/api/erp/items' || path === `/api/erp/items/${itemId}`) data = { data: path.endsWith(itemId) ? item : [item], meta: { filter_count: 1 } };
     else if (path === '/api/erp/recipes') data = { data: [{ id: recipeId, item, variant: 1, line_count: 1, total_percentage: 65.5, has_conflict: true }], meta: { filter_count: 1 } };
@@ -146,6 +154,22 @@ test('changing language keeps the active section and authenticated workspace on 
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('#studio-view')).toBeVisible();
+});
+
+test('store catalog shows categories and combines the top filter with search', async ({ page }) => {
+  const state = await mockApi(page);
+  state.products.push({ ...product, id: '00000000-0000-4000-a000-000000000003', name_en: 'Vanilla concha', name_es: 'Concha de vainilla', category: 'conchas', globalbake_sku: '000456' });
+  await page.goto(`${base}/#products`);
+  await expect(page.getByRole('columnheader', { name: 'Category' })).toBeVisible();
+  await expect(page.locator('.catalog-list tbody tr')).toHaveCount(2);
+  await page.getByLabel('Filter by category').selectOption('conchas');
+  await expect(page.locator('.catalog-list tbody tr')).toHaveCount(1);
+  await expect(page.getByRole('cell', { name: 'Conchas', exact: true })).toBeVisible();
+  await page.getByRole('searchbox').fill('000123');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('No results.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('.catalog-list tbody tr')).toHaveCount(2);
 });
 
 test('staff sign-in waits for the application and never falls back to a credential URL', async ({ page }) => {

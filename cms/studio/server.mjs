@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { InputError, validateProduct, validateCustomer, readCsv, previewImport, inspectXml, makeOrder, stableId, checksum } from './commerce.mjs';
 import { createErp } from './erp.mjs';
-import { publicProduct, publicProductFields } from './catalog-contract.mjs';
+import { hasConchaText, productCategories, publicProduct, publicProductFields } from './catalog-contract.mjs';
 import { createSiteContent } from './site-content.mjs';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
@@ -219,6 +219,16 @@ export function createStudioServer(options = {}) {
             const search = (url.searchParams.get('search') || '').slice(0, 120);
             const params = new URLSearchParams({ limit: '25', page: String(page), sort: '-date_created', meta: 'filter_count' });
             if (search) params.set('search', search);
+            if (name === 'products') {
+              const limit = parseInt(url.searchParams.get('limit'), 10) || 25;
+              params.set('limit', String(Math.max(1, Math.min(limit, 100))));
+              params.set('sort', 'name_es,name_en,id');
+              const category = url.searchParams.get('category');
+              if (category) {
+                if (!productCategories.includes(category)) throw new InputError('Categoría inválida.');
+                params.set('filter[category][_eq]', category);
+              }
+            }
             const data = await api(`/items/${collection}?${params}`, token);
             if (name === 'imports') data.data = data.data.map(row => row.status === 'processing' && !activeImports.has(row.id) ? { ...row, status: 'interrupted' } : row);
             return send(res, data);
@@ -229,14 +239,10 @@ export function createStudioServer(options = {}) {
             const validated = name === 'products' ? validateProduct(input, !id) : validateCustomer(input, !id);
             if (id) {
               const current = await getItem(name, id, token);
-              if (name === 'products' && !({ ...current, ...validated }.name_es || { ...current, ...validated }.name_en)) throw new InputError('Conserva al menos un nombre de producto.');
-              if (name === 'customers' && !({ ...current, ...validated }.name && { ...current, ...validated }.email)) throw new InputError('Nombre y correo son obligatorios.');
-              if (name === 'products' && validated.status === 'published') {
-                const combined = { ...current, ...validated };
-                // Catalog publication exposes a product sheet; it never enables checkout.
-                // Unknown prices and pack sizes stay null and prevent cart selection.
-                if (!combined.name_es && !combined.name_en) throw new InputError('Confirma el nombre antes de publicar.');
-              }
+              const combined = { ...current, ...validated };
+              if (name === 'products' && !combined.name_es && !combined.name_en) throw new InputError('Conserva al menos un nombre de producto.');
+              if (name === 'customers' && !(combined.name && combined.email)) throw new InputError('Nombre y correo son obligatorios.');
+              if (name === 'products' && hasConchaText(combined)) validated.category = 'conchas';
             } else if (validated.status === 'published') throw new InputError('Guarda primero el producto como borrador.');
             return send(res, (await api(`/items/${collection}${id ? `/${id}` : ''}`, token, id ? 'PATCH' : 'POST', id ? validated : { id: randomUUID(), ...validated })).data, id ? 200 : 201);
           }
