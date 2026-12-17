@@ -12,6 +12,12 @@ import { createProductPhotos, productPhotoLimit } from './product-photos.mjs';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const collections = { products: 'commerce_products', customers: 'commerce_customers', orders: 'commerce_orders', imports: 'commerce_imports', sync: 'commerce_sync_jobs' };
+const customerDetailFields = '*,profile_details.id,profile_details.legal_name,profile_details.customer_details';
+function withCustomerDetails(row) {
+  const { profile_details, ...customer } = row;
+  const detail = profile_details?.[0];
+  return detail ? { ...customer, legal_name: detail.legal_name, customer_details: detail.customer_details } : customer;
+}
 export function createStudioServer(options = {}) {
   const config = {
     cms: process.env.DIRECTUS_URL, cmsPublic: process.env.PUBLIC_DIRECTUS_URL, secret: process.env.STUDIO_SESSION_SECRET,
@@ -277,14 +283,16 @@ export function createStudioServer(options = {}) {
           const [, name, id] = match, collection = collections[name];
           if (req.method === 'GET') {
             if (id) {
-              const item = await getItem(name, id, token, name === 'orders' ? '*,lines.*,sync_jobs.*' : '*');
+              const fields = name === 'customers' ? customerDetailFields : name === 'orders' ? '*,lines.*,sync_jobs.*' : '*';
+              const item = await getItem(name, id, token, fields);
               if (name === 'imports' && item.status === 'processing' && !activeImports.has(id)) item.status = 'interrupted';
-              return send(res, { data: item });
+              return send(res, { data: name === 'customers' ? withCustomerDetails(item) : item });
             }
             const page = Math.max(1, Math.min(10000, Number(url.searchParams.get('page')) || 1));
             const search = (url.searchParams.get('search') || '').slice(0, 120);
             const params = new URLSearchParams({ limit: '25', page: String(page), sort: '-date_created', meta: 'filter_count' });
             if (search) params.set('search', search);
+            if (name === 'customers') params.set('fields', 'id,name,company,email,customer_type,status,account_user,date_created,profile_details.legal_name');
             if (name === 'products') {
               const limit = parseInt(url.searchParams.get('limit'), 10) || 25;
               params.set('limit', String(Math.max(1, Math.min(limit, 100))));
@@ -296,6 +304,7 @@ export function createStudioServer(options = {}) {
               }
             }
             const data = await api(`/items/${collection}?${params}`, token);
+            if (name === 'customers') data.data = data.data.map(withCustomerDetails);
             if (name === 'imports') data.data = data.data.map(row => row.status === 'processing' && !activeImports.has(row.id) ? { ...row, status: 'interrupted' } : row);
             return send(res, data);
           }
@@ -303,8 +312,9 @@ export function createStudioServer(options = {}) {
             if ((req.method === 'PATCH') !== Boolean(id)) throw new InputError('Identificador inválido.');
             const { input, photo } = name === 'products' ? await productBody(req) : { input: await body(req) };
             const validated = name === 'products' ? validateProduct(input, !id) : validateCustomer(input, !id);
+            let current;
             if (id) {
-              const current = await getItem(name, id, token);
+              current = await getItem(name, id, token, name === 'customers' ? customerDetailFields : '*');
               const combined = { ...current, ...validated };
               if (name === 'products' && !combined.name_es && !combined.name_en) throw new InputError('Conserva al menos un nombre de producto.');
               if (name === 'customers' && !(combined.name && combined.email)) throw new InputError('Nombre y correo son obligatorios.');
@@ -318,9 +328,23 @@ export function createStudioServer(options = {}) {
             if (name === 'products' && photos.enabled && validated.image_url) validated.image_file = null;
             const upload = photo && await photos.upload(photo, token);
             if (upload) Object.assign(validated, { image_file: upload, image_url: null });
+            const values = id ? validated : { id: randomUUID(), ...validated };
+            if (name === 'customers') {
+              const { legal_name, customer_details } = values;
+              delete values.legal_name;
+              delete values.customer_details;
+              const detail = current?.profile_details?.[0];
+              if ((legal_name !== undefined && (legal_name || detail?.legal_name)) || customer_details) {
+                const record = { id: detail?.id || stableId(`customer-details:${id || values.id}`) };
+                if (legal_name !== undefined) record.legal_name = legal_name;
+                if (customer_details) record.customer_details = { ...detail?.customer_details, ...customer_details };
+                values.profile_details = { [detail ? 'update' : 'create']: [record] };
+              }
+            }
             try {
-              const saved = await api(`/items/${collection}${id ? `/${id}` : ''}`, token, id ? 'PATCH' : 'POST', id ? validated : { id: randomUUID(), ...validated });
-              return send(res, saved.data, id ? 200 : 201);
+              const fields = name === 'customers' ? `?fields=${customerDetailFields}` : '';
+              const saved = await api(`/items/${collection}${id ? `/${id}` : ''}${fields}`, token, id ? 'PATCH' : 'POST', values);
+              return send(res, name === 'customers' ? withCustomerDetails(saved.data) : saved.data, id ? 200 : 201);
             } catch (error) {
               if (upload && error.status < 500) await api(`/files/${upload}`, token, 'DELETE').catch(() => {});
               throw error;
@@ -337,7 +361,7 @@ export function createStudioServer(options = {}) {
         throw new InputError('Ruta no encontrada.', 404);
       }
       if (!['GET', 'HEAD'].includes(req.method)) throw new InputError('Ruta no encontrada.', 404);
-      const files = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/erp.js': ['erp.js', 'text/javascript'], '/site-editor.js': ['site-editor.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/studio-theme.css': ['studio-theme.css', 'text/css'], '/account/ui.js': ['customer-account.js', 'text/javascript'], '/account/style.css': ['customer-account.css', 'text/css'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'], '/logo.png': ['logo.png', 'image/png'], '/bakery.webp': ['bakery.webp', 'image/webp'], '/sans.woff2': ['sans.woff2', 'font/woff2'], '/sans-bold.woff2': ['sans-bold.woff2', 'font/woff2'], '/serif.woff2': ['serif.woff2', 'font/woff2'] };
+      const files = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/erp.js': ['erp.js', 'text/javascript'], '/site-editor.js': ['site-editor.js', 'text/javascript'], '/customer-editor.js': ['customer-editor.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/studio-theme.css': ['studio-theme.css', 'text/css'], '/account/ui.js': ['customer-account.js', 'text/javascript'], '/account/style.css': ['customer-account.css', 'text/css'], '/favicon.svg': ['favicon.svg', 'image/svg+xml'], '/logo.png': ['logo.png', 'image/png'], '/bakery.webp': ['bakery.webp', 'image/webp'], '/sans.woff2': ['sans.woff2', 'font/woff2'], '/sans-bold.woff2': ['sans-bold.woff2', 'font/woff2'], '/serif.woff2': ['serif.woff2', 'font/woff2'] };
       if (!files[path]) throw new InputError('Ruta no encontrada.', 404);
       const [file, type] = files[path];
       const bytes = await readFile(new URL(`./public/${file}`, import.meta.url));

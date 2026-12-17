@@ -1,6 +1,7 @@
 import { t, message, getLocale, initializeLanguage } from '/i18n.js';
 import { createErpViews } from '/erp.js';
 import { mountSiteEditor } from '/site-editor.js';
+import { bindCustomerEditor, customerEditor, customerPayload } from '/customer-editor.js';
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 initializeLanguage();
@@ -38,7 +39,12 @@ function header(kicker, title, description, action = '') { return `<section clas
 function empty(title, description, action = '') { return `<div class="empty"><span class="empty-symbol">${icon(document.body.dataset.section)}</span><h2>${title}</h2><p>${description}</p>${action}</div>`; }
 function notice(content) { return `<div class="notice"><span aria-hidden="true">i</span><div>${content}</div></div>`; }
 function table(columns, rows) { return `<div class="table-wrap"><table><thead><tr>${columns.map(column => `<th scope="col">${column}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`; }
-function dialog(title, html) { $('#editor-title').textContent = title; $('#editor-body').innerHTML = html; $('#editor').showModal(); }
+function dialog(title, html, customer = false) {
+  $('#editor-title').textContent = title;
+  $('#editor-body').innerHTML = html;
+  $('#editor').classList.toggle('customer-editor', customer);
+  $('#editor').showModal();
+}
 function formError(form, error) { form.querySelector('.error').textContent = error.message; }
 function toggleNav(open) { $('#sidebar').classList.toggle('open', open); $('#nav-backdrop').hidden = !open; $('#menu-toggle').setAttribute('aria-expanded', String(open)); }
 $('#menu-toggle').onclick = () => toggleNav(!$('#sidebar').classList.contains('open'));
@@ -170,7 +176,7 @@ async function list(name, { page = 1, search = '', category = '' } = {}, id = st
       : products ? t("Importa un CSV GlobalBake o crea una ficha de producto.")
         : name === 'customers' ? t("Registra los datos de los clientes y revisa su estado de aprobación.") : t("Crea un borrador con un cliente aprobado y precios confirmados."));
   else if (products) contents = productRows(rows);
-  else if (name === 'customers') contents = table([t("Cliente"), t("Correo"), t("Tipo"), t("Estado"), t("Acceso de cliente"), ''], rows.map(row => `<tr><td><div class="cell-title"><span class="product-placeholder" aria-hidden="true">${esc(row.name?.slice(0, 1))}</span><div><strong>${esc(row.name)}</strong><small>${esc(row.company)}</small></div></div></td><td>${esc(row.email)}</td><td>${badge(row.customer_type)}</td><td>${badge(row.status)}</td><td>${row.account_user ? t("Cuenta vinculada") : t("Sin cuenta")}</td><td><button class="text-button" data-edit="${row.id}">${t("Editar")}</button></td></tr>`));
+  else if (name === 'customers') contents = table([t("Cliente"), t("Correo"), t("Tipo"), t("Estado"), t("Acceso de cliente"), ''], rows.map(row => `<tr><td><div class="cell-title"><span class="product-placeholder" aria-hidden="true">${esc(row.name?.slice(0, 1))}</span><div><strong>${esc(row.name)}</strong><small>${esc(row.company || row.legal_name)}</small></div></div></td><td>${esc(row.email)}</td><td>${badge(row.customer_type)}</td><td>${badge(row.status)}</td><td>${row.account_user ? t("Cuenta vinculada") : t("Sin cuenta")}</td><td><button class="text-button" data-edit="${row.id}">${t("Ver ficha")}</button></td></tr>`));
   else contents = table([t("Pedido"), t("Fecha"), 'Subtotal', t("Estado"), t("Pago"), 'GlobalBake', ''], rows.map(row => `<tr><td>${esc(row.number)}</td><td>${date(row.date_created)}</td><td>${money(row.subtotal_cents)}</td><td>${badge(row.status)}</td><td>${badge(row.payment_status)}</td><td>${badge(row.erp_status)}</td><td><button class="text-button" data-edit="${row.id}">${t("Abrir")}</button></td></tr>`));
   const filters = products ? select('category', t("Filtrar por categoría"), [['', t("Todas las categorías")], ...categoryOptions], category) : '';
   const reset = products && (search || category) ? `<button class="text-button" type="button" id="clear-catalog-filters">${t("Limpiar filtros")}</button>` : '';
@@ -306,14 +312,19 @@ async function editForm(name, row) {
     input('units_per_case', t("Piezas por caja"), row.units_per_case, 'type="number" min="1" max="100000000" step="1"') + select('category', t("Categoría"), categoryOptions, row.category || 'other') +
     `<label class="field-full">${t("Descripción en español")}<textarea name="description_es" maxlength="8000">${esc(row.description_es)}</textarea></label><label class="field-full">${t("Descripción en inglés")}<textarea name="description_en" maxlength="8000">${esc(row.description_en)}</textarea></label>` +
     `<div class="field-full"><label class="check-label"><input name="enabled_b2c" type="checkbox" ${row.enabled_b2c ? 'checked' : ''}><span>${t("Mostrar en el catálogo para particulares")}</span></label><label class="check-label"><input name="enabled_b2b" type="checkbox" ${row.enabled_b2b ? 'checked' : ''}><span>${t("Mostrar en el catálogo para profesionales")}</span></label></div>`;
-  else fields = input('name', t("Nombre"), row.name, 'required maxlength="2000"') + input('email', t("Correo electrónico"), row.email, 'type="email" required maxlength="254"') + input('company', t("Empresa"), row.company) + select('customer_type', t("Tipo de cliente"), ['personal', 'business'], row.customer_type || 'personal') + select('status', t("Estado de la cuenta"), ['pending', 'approved', 'archived'], row.status || 'pending') + input('globalbake_customer_id', t("Referencia cliente GlobalBake"), row.globalbake_customer_id) + `<label class="field-full">${t("Dirección de entrega")}<textarea name="delivery_address">${esc(row.delivery_address)}</textarea></label><label class="field-full">${t("Notas privadas")}<textarea name="notes" maxlength="8000">${esc(row.notes)}</textarea></label>`;
   const account = !product && row.id && row.status !== 'archived' ? `<section class="customer-access">
     <h3>${t("Acceso de cliente")}</h3>
     <button type="button" class="button" id="issue-customer-access">${row.account_user ? t("Restablecer contraseña") : t("Crear acceso")}</button>
     <div id="customer-credentials"></div>
   </section>` : '';
-  dialog(`${row.id ? t("Editar") : t("Nuevo")} ${product ? t("producto") : t("cliente")}`, `<form id="item-form"><div class="fields">${fields}</div><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="button" id="cancel-edit">${t("Cancelar")}</button><button type="submit" class="button primary">${t("Guardar cambios")}</button></div></form>${account}`);
-  if (product) bindProductPhoto($('#item-form'), row);
+  const helpers = { input, select, esc };
+  if (product) {
+    dialog(`${row.id ? t("Editar") : t("Nuevo")} ${t("producto")}`, `<form id="item-form"><div class="fields">${fields}</div><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="button" id="cancel-edit">${t("Cancelar")}</button><button type="submit" class="button primary">${t("Guardar cambios")}</button></div></form>`);
+    bindProductPhoto($('#item-form'), row);
+  } else {
+    dialog(row.name || t("Nuevo cliente"), customerEditor(row, helpers, account), true);
+    bindCustomerEditor($('#item-form'), helpers);
+  }
   const issue = $('#issue-customer-access');
   if (issue) issue.onclick = async () => {
     const reset = Boolean(row.account_user);
@@ -333,7 +344,7 @@ async function editForm(name, row) {
   };
   $('#cancel-edit').onclick = () => $('#editor').close();
   $('#item-form').onsubmit = async event => {
-    event.preventDefault(); const form = event.currentTarget, button = form.querySelector('[type=submit]'), values = Object.fromEntries(new FormData(form)); button.disabled = true;
+    event.preventDefault(); const form = event.currentTarget, button = form.querySelector('[type=submit]'), values = product ? Object.fromEntries(new FormData(form)) : customerPayload(form); button.disabled = true;
     if (product) { values.price_cents = values.price === '' ? null : Math.round(Number(values.price) * 100); delete values.price; for (const key of ['stock_quantity', 'units_per_case']) values[key] = values[key] === '' ? null : Number(values[key]); values.enabled_b2c = form.elements.enabled_b2c.checked; values.enabled_b2b = form.elements.enabled_b2b.checked; values.image_illustrative = form.elements.image_illustrative.checked; }
     let payload = values;
     if (product) {

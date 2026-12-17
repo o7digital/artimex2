@@ -45,6 +45,28 @@ test('product and customer input is allowlisted and cannot write privileged fiel
   assert.throws(() => validateCustomer({ name: 'Buyer', email: 'invalid' }, true));
   assert.deepEqual(validateProduct({ price_cents: null, stock_quantity: 0 }), { price_cents: null, stock_quantity: 0 });
 });
+test('customer details preserve legacy delivery addresses and reject full SSNs', () => {
+  const customer = validateCustomer({
+    name: 'Sample contact',
+    email: 'buyer@example.com',
+    legal_name: '  Sample Market LLC  ',
+    customer_details: {
+      contacts: [{ name: 'Buyer', department: 'purchasing', job_title: 'Purchasing manager', extension: '007' }],
+      billing: { line1: '80 Example Street', country: 'US' },
+      shipping: { line1: '12 Example Street', line2: 'Suite 4', city: 'Los Angeles', region: 'CA', postal_code: '09001', country: 'US' },
+      tax: { entity: 'individual', id_type: 'ssn_last4', id: '0123' },
+    },
+  }, true);
+  assert.equal(customer.legal_name, 'Sample Market LLC');
+  assert.equal(customer.delivery_address, '12 Example Street\nSuite 4\nLos Angeles, CA, 09001\nUS');
+  assert.equal(customer.customer_details.contacts[0].extension, '007');
+  assert.equal(customer.customer_details.tax.id, '0123');
+  assert.equal(validateCustomer({ delivery_address: 'Existing address', customer_details: { shipping: {} } }).delivery_address, 'Existing address');
+  assert.equal(validateCustomer({ customer_details: { shipping: {} } }).delivery_address, '');
+  assert.throws(() => validateCustomer({ customer_details: { tax: { id_type: 'ssn_last4', id: '000001234' } } }), /cuatro dígitos/);
+  assert.throws(() => validateCustomer({ customer_details: { contacts: [{ department: 'purchasing' }] } }), /nombre de cada contacto/);
+  assert.throws(() => validateCustomer({ customer_details: { account_user: 'admin' } }), /ficha del cliente/);
+});
 test('XML analysis rejects DTD/XXE and malformed documents and never claims ERP compatibility', () => {
   assert.throws(() => inspectXml('<!DOCTYPE x [<!ENTITY attack SYSTEM "file:///etc/passwd">]><x>&attack;</x>'));
   assert.throws(() => inspectXml('<x><a></x>'));

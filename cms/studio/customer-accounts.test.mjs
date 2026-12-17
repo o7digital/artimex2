@@ -6,6 +6,7 @@ test('staff issues a customer sign-in scoped to its record and visible orders', 
   const customer = {
     id: '00000000-0000-4000-a000-000000000001', name: 'Test Customer', email: 'buyer@example.com',
     status: 'approved', customer_type: 'personal', delivery_address: 'Test address', notes: 'Internal note',
+    profile_details: [{ legal_name: 'Private legal name', customer_details: { tax: { id_type: 'ssn_last4', id: '0123' } } }],
   };
   let identity, revoked = false;
   const origin = 'http://studio.test';
