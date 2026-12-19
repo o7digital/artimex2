@@ -25,6 +25,7 @@ const paths = {
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.overview}</svg>`;
 const nav = [['overview', t("Resumen")], ['website', getLocale() === 'es' ? 'Editor del sitio' : 'Website editor'], ['items', t("Referencial ERP")], ['recipes', t("Formulaciones")], ['workbook', t("Importar formulaciones")], ['products', t("Catálogo de la tienda")], ['customers', t("Clientes")], ['orders', t("Pedidos")], ['imports', t("Importar catálogo CSV")], ['sync', t("Intercambios XML")], ['settings', t("Acceso y entorno")]];
 const state = { user: null, import: null, jobTimer: null, renderId: 0, productFilterFocus: false };
+const sections = () => state.user?.readOnly ? nav.filter(([key]) => key === 'overview' || key === 'products') : nav;
 let toastTimer, unmountSiteEditor, productPhotoUrl;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6000); }
 function showLogin() { unmountSiteEditor?.(); state.user = null; state.import = null; state.renderId++; $('#studio-view').hidden = true; $('#login-view').hidden = false; $('#editor').close(); $('#editor-body').replaceChildren(); $('#page').replaceChildren(); clearTimeout(state.jobTimer); }
@@ -63,8 +64,10 @@ async function initialize() {
   try {
     state.user = await api('/api/me');
     $('#login-view').hidden = true; $('#studio-view').hidden = false;
-    $('#account-name').textContent = state.user.name; $('#preview-link').href = state.user.preview + (getLocale() === 'es' ? '/es/tienda/' : '/en/shop/');
-    $('#navigation').innerHTML = nav.map(([key, name]) => `<a class="nav-item" href="#${key}" data-nav="${key}">${icon(key)}<span>${name}</span></a>`).join('');
+    $('#account-name').textContent = state.user.readOnly ? t("Vista previa") : state.user.name;
+    $('.account-details small').textContent = state.user.readOnly ? t("Solo lectura") : t("Personal · Desarrollo");
+    $('#preview-link').href = state.user.preview + (getLocale() === 'es' ? '/es/tienda/' : '/en/shop/');
+    $('#navigation').innerHTML = sections().map(([key, name]) => `<a class="nav-item" href="#${key}" data-nav="${key}">${icon(key)}<span>${name}</span></a>`).join('');
     await render();
   } catch (error) { if (state.user) toast(error.message); else showLogin(); }
 }
@@ -73,14 +76,15 @@ async function render() {
   unmountSiteEditor?.();
   unmountSiteEditor = undefined;
   const section = (location.hash.slice(1) || 'overview').split('?')[0];
-  const selected = nav.find(([key]) => key === section) || nav[0];
+  const selected = sections().find(([key]) => key === section) || nav[0];
   const id = ++state.renderId; clearTimeout(state.jobTimer);
   document.body.dataset.section = selected[0];
   $('#breadcrumb').textContent = selected[1];
   document.querySelectorAll('[data-nav]').forEach(link => { const active = link.dataset.nav === selected[0]; link.classList.toggle('active', active); if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); });
   $('#page').innerHTML = `<p class="loading" role="status">${t("Cargando tu espacio…")}</p>`;
   try {
-    if (selected[0] === 'overview') await overview(id);
+    if (selected[0] === 'overview' && state.user.readOnly) await previewOverview(id);
+    else if (selected[0] === 'overview') await overview(id);
     else if (selected[0] === 'website') {
       const locale = getLocale();
       const es = locale === 'es';
@@ -111,6 +115,45 @@ const listMeta = {
 const categoryLabels = { conchas: 'Conchas', pastries: t("Pan dulce"), savory: t("Pan salado"), other: t("Otros") };
 const categoryOptions = Object.entries(categoryLabels);
 const catalogPageSize = 100;
+
+async function previewOverview(id) {
+  const { products } = await api('/catalog');
+  if (id !== state.renderId) return;
+  const cards = categoryOptions.map(([key, label]) => {
+    const count = products.filter(row => row.category === key).length;
+    return `<article class="stat"><span>${label}</span><strong>${count}</strong><a class="text-button" href="#products?category=${key}">${t("Ver productos")}</a></article>`;
+  });
+  $('#page').innerHTML = header('ARTIMEX STUDIO · ' + t("Solo lectura"), t("Resumen del catálogo"), t("Consulta los productos publicados en la tienda de prueba."),
+    `<a class="button gold" href="#products">${t("Catálogo de la tienda")} · ${products.length}</a>`) +
+    `<div class="stats">${cards.join('')}</div>` +
+    `<section class="panel catalog-list"><div class="panel-header"><h2>${t("Catálogo de la tienda")}</h2><a class="text-button" href="#products">${t("Ver todos")}</a></div>${productRows(products.slice(0, 5))}</section>`;
+  bindProductPreview(products);
+}
+
+async function previewList(page, search, category) {
+  const { products } = await api('/catalog');
+  const query = search.trim().toLowerCase();
+  const rows = products.filter(row => (!category || row.category === category) &&
+    (!query || [row.name_en, row.name_es, row.globalbake_sku].some(value => value?.toLowerCase().includes(query))));
+  return { data: rows.slice((page - 1) * catalogPageSize, page * catalogPageSize), meta: { filter_count: rows.length } };
+}
+
+function bindProductPreview(rows) {
+  document.querySelectorAll('[data-view-product]').forEach(button => {
+    button.onclick = () => {
+      const row = rows.find(product => product.id === button.dataset.viewProduct);
+      if (!row) return;
+      const title = row[`name_${getLocale()}`] || row.name_en || row.name_es;
+      const photo = row.image_url ? `<div class="product-image-preview"><img src="${esc(row.image_url)}" alt=""></div>` : '';
+      const details = [[t("Nombre en inglés"), row.name_en], [t("Nombre en español"), row.name_es],
+        [t("Descripción en inglés"), row.description_en], [t("Descripción en español"), row.description_es],
+        ['SKU GlobalBake', row.globalbake_sku], [t("Precio USD / pieza"), money(row.price_cents)],
+        [t("Piezas por caja"), row.units_per_case], [t("Stock en piezas"), row.stock_quantity]];
+      dialog(title, photo + `<dl class="review-list">${details.map(([label, value]) =>
+        `<div><dt>${label}</dt><dd>${esc(value ?? t("Por confirmar"))}</dd></div>`).join('')}</dl>`);
+    };
+  });
+}
 
 function readProductFilters() {
   const params = new URLSearchParams(location.hash.split('?')[1]);
@@ -151,8 +194,9 @@ function productRows(rows) {
         <td><div class="cell-title">${image}<div><strong>${esc(name)}</strong>${details.map(value => `<small>${esc(value)}</small>`).join('')}</div></div></td>
         <td><span class="catalog-category">${esc(category)}</span></td>
         <td>${esc(row.globalbake_sku || t("Por confirmar"))}</td><td>${money(row.price_cents)}</td>
-        <td>${row.stock_quantity ?? t("Por confirmar")}</td><td>${badge(row.status)}</td>
-        <td><button class="text-button" data-edit="${esc(row.id)}">${t("Editar")}</button></td>
+        <td>${row.stock_quantity ?? t("Por confirmar")}</td><td>${badge(state.user.readOnly ? 'published' : row.status)}</td>
+        <td>${state.user.readOnly ? `<button class="text-button" data-view-product="${esc(row.id)}">${t("Ver ficha")}</button>`
+          : `<button class="text-button" data-edit="${esc(row.id)}">${t("Editar")}</button>`}</td>
       </tr>`;
     }));
 }
@@ -163,7 +207,9 @@ async function list(name, { page = 1, search = '', category = '' } = {}, id = st
   const params = new URLSearchParams({ page: String(page), search });
   if (products) params.set('limit', String(pageSize));
   if (category) params.set('category', category);
-  const result = await api(`/api/${name}?${params}`); if (id !== state.renderId) return;
+  const readOnly = products && state.user.readOnly;
+  const result = readOnly ? await previewList(page, search, category) : await api(`/api/${name}?${params}`);
+  if (id !== state.renderId) return;
   const [kicker, title, description, action] = listMeta[name];
   const rows = result.data, total = result.meta?.filter_count ?? rows.length;
   if (products && page > 1 && !rows.length) {
@@ -173,7 +219,7 @@ async function list(name, { page = 1, search = '', category = '' } = {}, id = st
   let contents;
   if (!rows.length) contents = empty(search || category ? t("Sin resultados.") : t("No hay registros"),
     category ? t("Prueba con otra categoría o cambia la búsqueda.") : search ? t("Prueba con otro nombre o referencia.")
-      : products ? t("Importa un CSV GlobalBake o crea una ficha de producto.")
+      : readOnly ? t("No hay productos publicados.") : products ? t("Importa un CSV GlobalBake o crea una ficha de producto.")
         : name === 'customers' ? t("Registra los datos de los clientes y revisa su estado de aprobación.") : t("Crea un borrador con un cliente aprobado y precios confirmados."));
   else if (products) contents = productRows(rows);
   else if (name === 'customers') contents = table([t("Cliente"), t("Correo"), t("Tipo"), t("Estado"), t("Acceso de cliente"), ''], rows.map(row => `<tr><td><div class="cell-title"><span class="product-placeholder" aria-hidden="true">${esc(row.name?.slice(0, 1))}</span><div><strong>${esc(row.name)}</strong><small>${esc(row.company || row.legal_name)}</small></div></div></td><td>${esc(row.email)}</td><td>${badge(row.customer_type)}</td><td>${badge(row.status)}</td><td>${row.account_user ? t("Cuenta vinculada") : t("Sin cuenta")}</td><td><button class="text-button" data-edit="${row.id}">${t("Ver ficha")}</button></td></tr>`));
@@ -181,7 +227,8 @@ async function list(name, { page = 1, search = '', category = '' } = {}, id = st
   const filters = products ? select('category', t("Filtrar por categoría"), [['', t("Todas las categorías")], ...categoryOptions], category) : '';
   const reset = products && (search || category) ? `<button class="text-button" type="button" id="clear-catalog-filters">${t("Limpiar filtros")}</button>` : '';
   const pageText = products ? `${t("Página")} ${page} / ${Math.max(1, Math.ceil(total / pageSize))}` : `${t("Página")} ${page} · ${total} ${t("registros")}`;
-  $('#page').innerHTML = header(kicker, title, description, `<button class="button gold" id="create-item">${action}</button>`) +
+  $('#page').innerHTML = (readOnly ? header(t("Solo lectura"), title, t("Consulta los productos publicados en la tienda de prueba.")) :
+    header(kicker, title, description, `<button class="button gold" id="create-item">${action}</button>`)) +
     (name === 'orders' ? notice(`<p>${t("Los borradores no reservan stock, no cobran y no se envían al ERP. Los precios negociados B2B, impuestos y entrega están pendientes de configuración.")}</p>`) : '') +
     `<section class="panel${products ? ' catalog-list' : ''}">
       <div class="toolbar"><form id="search-form" class="search-form">
@@ -210,6 +257,7 @@ async function list(name, { page = 1, search = '', category = '' } = {}, id = st
   }
   $('#previous-page').onclick = () => navigate({ page: page - 1, search, category });
   $('#next-page').onclick = () => navigate({ page: page + 1, search, category });
+  if (readOnly) return bindProductPreview(rows);
   $('#create-item').onclick = () => (name === 'orders' ? orderForm() : editForm(name, {})).catch(error => toast(error.message));
   document.querySelectorAll('[data-edit]').forEach(button => { button.onclick = async () => { try { const result = await api(`/api/${name}/${button.dataset.edit}`); if (name === 'orders') orderDetail(result.data); else await editForm(name, result.data); } catch (error) { toast(error.message); } }; });
 }

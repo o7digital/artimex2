@@ -13,7 +13,9 @@ Le Studio reprend le principe de Nathalie Studio : connexion privée, navigation
 
 Le compte initial utilise l’adresse `ADMIN_EMAIL` de Directus. Son mot de passe initial est conservé dans **Railway → environnement dev → service directus → Variables → ADMIN_PASSWORD**. Ne pas copier les mots de passe ou jetons dans Git, les captures ou les journaux. Après un changement de mot de passe dans Directus, cette variable initiale ne met pas à jour le compte existant.
 
-Seule l’adresse `STUDIO_ADMIN_EMAIL`, ou un rôle explicitement désigné par `STUDIO_EDITOR_ROLE_ID`, peut ouvrir le Studio.
+L’adresse `STUDIO_ADMIN_EMAIL` et le rôle `STUDIO_EDITOR_ROLE_ID` donnent accès aux fonctions internes du Studio.
+
+Pour une démonstration sur dev, définir `STUDIO_PREVIEW_USER_ID` sur le service Studio avec l’UUID d’un compte Directus dédié, sans accès administrateur, sans accès à l’application Directus et sans permission sur les collections. Le compte se connecte à la même adresse Studio que le personnel. Son tableau de bord et ses fiches en lecture seule utilisent uniquement le catalogue publié de la boutique. Seul `GET /api/me` est autorisé après connexion parmi les opérations privées, en plus de la déconnexion. Désactiver le compte pour révoquer l’accès ou retirer la variable et redéployer le Studio. Aucun mot de passe ne doit être enregistré dans le dépôt.
 
 ## Comptes clients sur dev
 

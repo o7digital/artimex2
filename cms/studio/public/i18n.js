@@ -1,5 +1,12 @@
 // Explicit interface copy only. Imported product names, source values and form inputs are never translated.
 export const english = {
+  "Vista previa": "Preview",
+  "Solo lectura": "Read only",
+  "Resumen del catálogo": "Catalog overview",
+  "Consulta los productos publicados en la tienda de prueba.": "Browse the products published in the preview store.",
+  "Ver productos": "View products",
+  "Ver todos": "View all",
+  "No hay productos publicados.": "No products have been published.",
   "Ver ficha": "View details",
   "Identidad": "Customer profile",
   "Contactos": "Contacts",

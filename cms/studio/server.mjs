@@ -23,6 +23,7 @@ export function createStudioServer(options = {}) {
     cms: process.env.DIRECTUS_URL, cmsPublic: process.env.PUBLIC_DIRECTUS_URL, secret: process.env.STUDIO_SESSION_SECRET,
     origin: process.env.STUDIO_ORIGIN, adminEmail: process.env.STUDIO_ADMIN_EMAIL,
     editorRole: process.env.STUDIO_EDITOR_ROLE_ID, readToken: process.env.STOREFRONT_READ_TOKEN,
+    previewUserId: process.env.STUDIO_PREVIEW_USER_ID,
     customerRole: process.env.STUDIO_CUSTOMER_ROLE_ID, customerReadToken: process.env.STUDIO_CUSTOMER_READ_TOKEN,
     photoReadToken: process.env.STUDIO_PRODUCT_PHOTO_READ_TOKEN,
     preview: process.env.STUDIO_PREVIEW_URL || 'https://artimex2-git-dev-olivier-steineur.vercel.app',
@@ -78,7 +79,12 @@ export function createStudioServer(options = {}) {
     }),
   });
   const previewOrigin = new URL(config.preview).origin;
-  const owner = profile => profile?.email?.toLowerCase() === config.adminEmail.toLowerCase() || (config.editorRole && (profile?.role?.id || profile?.role) === config.editorRole);
+  function studioAccess(profile) {
+    if (config.previewUserId && profile?.id === config.previewUserId) return 'preview';
+    if (profile?.email?.toLowerCase() === config.adminEmail.toLowerCase() ||
+      (config.editorRole && (profile?.role?.id || profile?.role) === config.editorRole)) return 'staff';
+    return null;
+  }
   async function refreshSession(req, res, customer = false) {
     const s = session(req, customer);
     if (!s) throw new InputError('Inicia sesión para continuar.', 401);
@@ -99,9 +105,9 @@ export function createStudioServer(options = {}) {
   async function authenticate(req, res) {
     const s = await refreshSession(req, res);
     const { data: profile } = await api('/users/me?fields=id,email,first_name,last_name,role.id', s.access);
-    if (!owner(profile)) throw new InputError('Esta cuenta no tiene acceso al Studio Artimex.', 403);
-    s.profile = profile;
-    return s;
+    const access = studioAccess(profile);
+    if (!access) throw new InputError('Esta cuenta no tiene acceso al Studio Artimex.', 403);
+    return { profile, access: s.access, readOnly: access === 'preview' };
   }
   async function requestBytes(req, limit) {
     if (Number(req.headers['content-length']) > limit) throw new InputError('Archivo demasiado grande.', 413);
@@ -212,7 +218,7 @@ export function createStudioServer(options = {}) {
         const result = await api('/auth/login', null, 'POST', { email: input.email.trim(), password: input.password, mode: 'json' });
         const auth = result.data;
         const { data: profile } = await api('/users/me?fields=id,email,first_name,last_name,role.id', auth.access_token);
-        if (!owner(profile)) { await api('/auth/logout', null, 'POST', { refresh_token: auth.refresh_token }).catch(() => {}); throw new InputError('Esta cuenta no tiene acceso al Studio Artimex.', 403); }
+        if (!studioAccess(profile)) { await api('/auth/logout', null, 'POST', { refresh_token: auth.refresh_token }).catch(() => {}); throw new InputError('Esta cuenta no tiene acceso al Studio Artimex.', 403); }
         attempts.delete(ip);
         cookie(res, { access: auth.access_token, refresh: auth.refresh_token, accessUntil: Date.now() + auth.expires, until: Date.now() + 7 * 86400000 });
         return send(res, { ok: true });
@@ -224,6 +230,11 @@ export function createStudioServer(options = {}) {
       }
       if (path.startsWith('/api/')) {
         const s = await authenticate(req, res), token = s.access;
+        // The preview UI uses the same published /catalog projection as the storefront.
+        if (s.readOnly) {
+          if (path === '/api/me' && req.method === 'GET') return send(res, { readOnly: true, preview: config.preview, environment: 'dev' });
+          throw new InputError('Tu cuenta no tiene acceso a esta acción.', 403);
+        }
         const productPhoto = path.match(/^\/api\/product-photos\/([^/]+)$/)?.[1];
         if (uuid.test(productPhoto || '') && ['GET', 'HEAD'].includes(req.method)) return await photos.serve(req, res, productPhoto, token);
         const access = /^\/api\/customers\/([a-f\d-]+)\/account$/i.exec(path)?.[1];
